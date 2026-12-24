@@ -1,0 +1,705 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  Home,
+  LogIn,
+  LogOut,
+  Music,
+  Video,
+  WifiOff,
+} from 'lucide-react';
+import {
+  auth,
+  signInWithGoogle,
+  signOutAccount,
+} from './lib/firebase';
+import {
+  deleteFolderRemote,
+  deleteMediaItemRemote,
+  saveMediaWithFolderAtomically,
+  subscribeUserFolders,
+  subscribeUserMediaItems,
+  syncGuestLibraryToCloud,
+  updateFolderNameRemote,
+  updateMediaLocalBlobMetaRemote,
+  upsertUserProfile,
+} from './lib/libraryRepository';
+import {
+  cacheYouTubeThumbnail,
+  deleteMediaBlob,
+  deleteThumbnailBlob,
+  listStoredBlobIds,
+  loadLocalLibrary,
+  saveLocalLibrary,
+  saveMediaBlob,
+  saveThumbnailBlob,
+} from './lib/offlineDb';
+import {
+  extractVideoPoster,
+  makeSafeId,
+  normalizeFolderKey,
+  readMediaDuration,
+} from './lib/youtube';
+import {
+  type AppTab,
+  type ArtistFolder,
+  type MediaItem,
+  type MediaType,
+  type SongsViewMode,
+} from './types';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { useMediaPlayer } from './hooks/useMediaPlayer';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  DownloadDashboardSheet,
+  type SaveMediaPayload,
+} from './components/DownloadDashboardSheet';
+import { HomeView } from './components/HomeView';
+import { SongsView } from './components/SongsView';
+import { VideosView } from './components/VideosView';
+import { MiniPlayer } from './components/MiniPlayer';
+import { VideoTheaterModal } from './components/VideoTheaterModal';
+import { InAppYouTubeBrowser } from './components/InAppYouTubeBrowser';
+
+function DengURengApp() {
+  const isOnline = useOnlineStatus();
+
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [showAccountMenu, setShowAccountMenu] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [songsViewMode, setSongsViewMode] = useState<SongsViewMode>('folders');
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+
+  const [folders, setFolders] = useState<ArtistFolder[]>(() => loadLocalLibrary('guest').folders);
+  const [items, setItems] = useState<MediaItem[]>(() => loadLocalLibrary('guest').items);
+  const [storedBlobIds, setStoredBlobIds] = useState<Set<string>>(new Set());
+
+  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [dashboardInitialUrl, setDashboardInitialUrl] = useState('');
+  const [dashboardInitialType, setDashboardInitialType] = useState<MediaType>('audio');
+  const [dashboardInitialFile, setDashboardInitialFile] = useState<File | null>(null);
+
+  const [activeVideoModal, setActiveVideoModal] = useState<MediaItem | null>(null);
+  const [ytBrowserOpen, setYtBrowserOpen] = useState(false);
+  const [ytBrowserQuery, setYtBrowserQuery] = useState('سترانێن کوردی بادینی');
+  const [toast, setToast] = useState<string | null>(null);
+
+  const syncedGuestUidRef = useRef<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const refreshStoredBlobIds = useCallback(async () => {
+    const ids = await listStoredBlobIds();
+    setStoredBlobIds(ids);
+  }, []);
+
+  useEffect(() => {
+    void refreshStoredBlobIds();
+  }, [refreshStoredBlobIds]);
+
+  const player = useMediaPlayer(storedBlobIds, isOnline);
+
+  // Track Firebase Google Auth session
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (nextUser) {
+        const cached = loadLocalLibrary(nextUser.uid);
+        if (cached.items.length > 0 || cached.folders.length > 0) {
+          setFolders(cached.folders);
+          setItems(cached.items);
+        }
+        if (isOnline) {
+          void upsertUserProfile(nextUser).catch(() => undefined);
+        }
+      } else {
+        const guest = loadLocalLibrary('guest');
+        setFolders(guest.folders);
+        setItems(guest.items);
+        syncedGuestUidRef.current = null;
+      }
+    });
+    return unsub;
+  }, [isOnline]);
+
+  // Live Firestore sync strictly gated on authReady && user
+  useEffect(() => {
+    if (!authReady || !user) return;
+
+    let latestFolders: ArtistFolder[] = [];
+    let latestItems: MediaItem[] = [];
+    let foldersLoaded = false;
+    let itemsLoaded = false;
+
+    const tryMergeGuest = () => {
+      if (!foldersLoaded || !itemsLoaded) return;
+      if (syncedGuestUidRef.current === user.uid) return;
+      syncedGuestUidRef.current = user.uid;
+
+      const guest = loadLocalLibrary('guest');
+      if (guest.folders.length === 0 && guest.items.length === 0) return;
+
+      const existingFolderIds = new Set(latestFolders.map((f) => f.id));
+      const existingItemIds = new Set(latestItems.map((i) => i.id));
+      void syncGuestLibraryToCloud(
+        user.uid,
+        guest.folders,
+        guest.items,
+        existingFolderIds,
+        existingItemIds
+      )
+        .then(() => {
+          saveLocalLibrary('guest', [], []);
+          showToast('هەمی ستران و فولدەرێن تە ب ئیمێلێ گوگڵ ڤە هاتنە گرێدان.');
+        })
+        .catch(() => undefined);
+    };
+
+    const unsubFolders = subscribeUserFolders(user.uid, (nextFolders) => {
+      latestFolders = nextFolders;
+      foldersLoaded = true;
+      setFolders(nextFolders);
+      saveLocalLibrary(user.uid, nextFolders, latestItems);
+      tryMergeGuest();
+    });
+
+    const unsubItems = subscribeUserMediaItems(user.uid, (nextItems) => {
+      latestItems = nextItems;
+      itemsLoaded = true;
+      setItems(nextItems);
+      saveLocalLibrary(user.uid, latestFolders, nextItems);
+      tryMergeGuest();
+    });
+
+    return () => {
+      unsubFolders();
+      unsubItems();
+    };
+  }, [authReady, user, showToast]);
+
+  // Persist guest snapshot whenever guest edits locally
+  useEffect(() => {
+    if (!authReady || user) return;
+    saveLocalLibrary('guest', folders, items);
+  }, [authReady, user, folders, items]);
+
+  const songs = useMemo(() => items.filter((i) => i.type === 'audio'), [items]);
+  const videos = useMemo(() => items.filter((i) => i.type === 'video'), [items]);
+
+  const handleOpenDashboard = useCallback(
+    (opts?: { url?: string; type?: MediaType; file?: File | null }) => {
+      setDashboardInitialUrl(opts?.url || '');
+      setDashboardInitialType(opts?.type || (activeTab === 'videos' ? 'video' : 'audio'));
+      setDashboardInitialFile(opts?.file || null);
+      setDashboardOpen(true);
+    },
+    [activeTab]
+  );
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    try {
+      await signInWithGoogle();
+      showToast('چوونە ژوور ب گوگڵ سەرکەفتی بوو.');
+    } catch {
+      showToast('چوونە ژوور نەهاتە تەمامکرن، دوبارە هەوڵ بدە.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setShowAccountMenu(false);
+    setAuthBusy(true);
+    try {
+      await signOutAccount();
+      setSelectedFolderId(null);
+      showToast('هاتیە دەرکەفتن. هەمی تشتێن تە د ئیمێلێ تە دا پاراستینە.');
+    } catch {
+      showToast('دەرکەفتن سەرکەفتی نەبوو.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleOpenYouTubeBrowser = useCallback((query?: string) => {
+    setYtBrowserQuery(query?.trim() || 'سترانێن کوردی بادینی');
+    setYtBrowserOpen(true);
+  }, []);
+
+  const handleSaveMedia = async (payload: SaveMediaPayload, autoNavigate = true) => {
+    const ownerId = user?.uid || 'guest';
+    const now = Date.now();
+    const itemId = makeSafeId(payload.type === 'audio' ? 'song' : 'vid');
+
+    let targetFolder: ArtistFolder | null = null;
+    let newFolderToCreate: ArtistFolder | null = null;
+    let folderId = '';
+
+    // Automatically create or reuse artist/poet folder strictly for Songs
+    if (payload.type === 'audio') {
+      const normalized = normalizeFolderKey(payload.folderName);
+      const existing = folders.find((f) => normalizeFolderKey(f.name) === normalized);
+      if (existing) {
+        targetFolder = existing;
+        folderId = existing.id;
+      } else {
+        const created: ArtistFolder = {
+          id: makeSafeId('fld'),
+          ownerId,
+          name: payload.folderName,
+          coverUrl: payload.thumbnailUrl,
+          createdAtMs: now,
+          updatedAtMs: now,
+        };
+        targetFolder = created;
+        newFolderToCreate = created;
+        folderId = created.id;
+      }
+    }
+
+    // Store real local offline file blob into IndexedDB if provided
+    let hasLocalBlob = false;
+    let fileName = '';
+    let mimeType = '';
+    if (payload.file) {
+      await saveMediaBlob(itemId, payload.file, payload.file.name, payload.file.type || 'application/octet-stream');
+      hasLocalBlob = true;
+      fileName = payload.file.name;
+      mimeType = payload.file.type || '';
+      if (payload.type === 'video') {
+        const poster = await extractVideoPoster(payload.file);
+        if (poster) {
+          await saveThumbnailBlob(itemId, poster);
+        }
+      }
+      await refreshStoredBlobIds();
+    } else if (payload.sourceType === 'direct' && payload.sourceUrl && isOnline) {
+      // Best-effort offline blob caching for direct CORS-enabled MP3/MP4 URLs
+      try {
+        const res = await fetch(payload.sourceUrl);
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob.size > 0 && blob.size <= 80 * 1024 * 1024) {
+            const derivedName = payload.title + (payload.type === 'video' ? '.mp4' : '.mp3');
+            await saveMediaBlob(itemId, blob, derivedName, blob.type || (payload.type === 'video' ? 'video/mp4' : 'audio/mpeg'));
+            hasLocalBlob = true;
+            fileName = derivedName;
+            mimeType = blob.type || '';
+            await refreshStoredBlobIds();
+          }
+        }
+      } catch {
+        // Direct link still saves for online playback
+      }
+    } else if (payload.youtubeId) {
+      // Cache thumbnail offline in IndexedDB
+      void cacheYouTubeThumbnail(itemId, payload.youtubeId);
+    }
+
+    const newItem: MediaItem = {
+      id: itemId,
+      ownerId,
+      type: payload.type,
+      sourceType: payload.sourceType,
+      title: payload.title,
+      artist: payload.artist,
+      folderId,
+      youtubeId: payload.youtubeId,
+      sourceUrl: payload.sourceUrl,
+      thumbnailUrl: payload.thumbnailUrl,
+      durationSeconds: payload.durationSeconds,
+      fileName,
+      mimeType,
+      hasLocalBlob,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+
+    if (user) {
+      const updateCover =
+        targetFolder && !newFolderToCreate && !targetFolder.coverUrl && payload.thumbnailUrl
+          ? { folderId: targetFolder.id, coverUrl: payload.thumbnailUrl }
+          : null;
+      await saveMediaWithFolderAtomically(user.uid, newItem, newFolderToCreate, updateCover);
+    } else {
+      if (newFolderToCreate) {
+        setFolders((prev) =>
+          [...prev, newFolderToCreate!].sort((a, b) => a.name.localeCompare(b.name, 'ku'))
+        );
+      }
+      setItems((prev) => [newItem, ...prev]);
+    }
+
+    if (payload.type === 'audio') {
+      showToast(`ستران د ناڤ فولدەرێ «${payload.folderName}» دا هاتە هەڵگرتن.`);
+      if (autoNavigate) {
+        setActiveTab('songs');
+        setSongsViewMode('folders');
+        setSelectedFolderId(folderId);
+      }
+    } else {
+      showToast('ڤیدیو ب سەرکەفتی هاتە هەڵگرتن.');
+      if (autoNavigate) {
+        setActiveTab('videos');
+      }
+    }
+  };
+
+  const handleAttachOfflineFile = async (item: MediaItem, file: File) => {
+    const dur = await readMediaDuration(file);
+    await saveMediaBlob(item.id, file, file.name, file.type || 'application/octet-stream');
+    if (item.type === 'video') {
+      const poster = await extractVideoPoster(file);
+      if (poster) await saveThumbnailBlob(item.id, poster);
+    }
+    await refreshStoredBlobIds();
+
+    if (user) {
+      await updateMediaLocalBlobMetaRemote(
+        user.uid,
+        item.id,
+        file.name,
+        file.type || '',
+        dur || item.durationSeconds
+      );
+    } else {
+      setItems((prev) =>
+        prev.map((entry) =>
+          entry.id === item.id
+            ? {
+                ...entry,
+                fileName: file.name,
+                mimeType: file.type || '',
+                hasLocalBlob: true,
+                durationSeconds: dur || entry.durationSeconds,
+                updatedAtMs: Date.now(),
+              }
+            : entry
+        )
+      );
+    }
+
+    showToast('فایل هاتە گرێدان! نوکە د دەمێ بێ خەت ژی کار دکەت.');
+  };
+
+  const handleRenameFolder = async (folderId: string, newName: string) => {
+    if (user) {
+      await updateFolderNameRemote(user.uid, folderId, newName);
+    } else {
+      setFolders((prev) =>
+        prev
+          .map((f) => (f.id === folderId ? { ...f, name: newName, updatedAtMs: Date.now() } : f))
+          .sort((a, b) => a.name.localeCompare(b.name, 'ku'))
+      );
+    }
+    showToast('ناڤێ فولدەری هاتە گوهورین.');
+  };
+
+  const handleDeleteFolder = async (folderId: string) => {
+    if (user) {
+      await deleteFolderRemote(user.uid, folderId);
+    } else {
+      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    }
+    if (selectedFolderId === folderId) setSelectedFolderId(null);
+    showToast('فولدەر هاتە ژێبرن.');
+  };
+
+  const handleDeleteMedia = async (item: MediaItem) => {
+    await deleteMediaBlob(item.id);
+    await deleteThumbnailBlob(item.id);
+    await refreshStoredBlobIds();
+
+    if (player.currentTrack?.id === item.id) {
+      player.clearPlayer();
+    }
+    if (activeVideoModal?.id === item.id) {
+      setActiveVideoModal(null);
+    }
+
+    if (user) {
+      await deleteMediaItemRemote(user.uid, item.id);
+    } else {
+      setItems((prev) => prev.filter((entry) => entry.id !== item.id));
+    }
+    showToast(item.type === 'audio' ? 'ستران هاتە ژێبرن.' : 'ڤیدیو هاتە ژێبرن.');
+  };
+
+  const hasMiniPlayer = Boolean(player.currentTrack);
+
+  return (
+    <div className="min-h-screen bg-[#0C0E12] text-[#F4F2EE]" dir="rtl">
+      {/* Persistent root <audio> element so background & cross-tab playback NEVER stops */}
+      <audio ref={player.audioRef} preload="metadata" className="hidden" />
+
+      {/* Ultra-clean Floating Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/6 bg-[#080A0D]/75 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-end gap-4 px-4 md:px-8">
+          {/* Actions: PWA Install + Google Sign-In / Account Menu */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            {!isOnline && (
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-[#F0BA52]">
+                <WifiOff size={14} />
+                <span className="hidden sm:inline">بێ خەت</span>
+              </span>
+            )}
+
+            <PWAInstallButton />
+
+            {!authReady ? null : user ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowAccountMenu((v) => !v)}
+                  className="flex min-h-[40px] items-center gap-2 rounded-xl border border-white/10 bg-[#15181E] p-1 pl-3 transition-colors hover:bg-[#1C2028]"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'Google'}
+                      referrerPolicy="no-referrer"
+                      className="h-7 w-7 rounded-lg object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E5A93C] text-xs font-bold text-[#0C0E12]">
+                      {(user.displayName || user.email || 'U')[0]}
+                    </span>
+                  )}
+                  <span className="hidden max-w-[110px] truncate text-xs font-medium text-[#F4F2EE] sm:inline">
+                    {user.displayName || 'هەژمار'}
+                  </span>
+                </button>
+
+                {showAccountMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setShowAccountMenu(false)}
+                    />
+                    <div className="absolute left-0 top-full z-50 mt-2 w-64 rounded-2xl border border-white/10 bg-[#15181E] p-3 shadow-2xl">
+                      <div className="border-b border-white/8 px-2 pb-3">
+                        <p className="truncate text-sm font-semibold text-[#F4F2EE]">
+                          {user.displayName || 'بەکارهێنەر'}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-[#9BA3B0]" dir="ltr">
+                          {user.email}
+                        </p>
+                        <p className="mt-2 text-[11px] leading-relaxed text-[#E5A93C]">
+                          ستران، ڤیدیو و فولدەرێن تە ب گوگڵ پاراستینە و ناچن.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        disabled={authBusy}
+                        className="mt-2 flex min-h-[42px] w-full items-center gap-2 rounded-xl px-3 text-xs font-semibold text-red-300 transition-colors hover:bg-red-500/10"
+                      >
+                        <LogOut size={16} />
+                        <span>دەرکەفتن ژ هەژماری</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSignIn}
+                disabled={authBusy}
+                className="gold-btn inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-bold text-[#080A0D] transition-transform active:scale-[0.97] disabled:opacity-50"
+              >
+                <LogIn size={15} />
+                <span>چوونە ژوور</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Scrollable Content */}
+      <main
+        className={`mx-auto max-w-7xl px-4 pt-6 md:px-8 ${
+          hasMiniPlayer ? 'pb-40' : 'pb-28'
+        }`}
+      >
+        {activeTab === 'home' && (
+          <HomeView
+            folders={folders}
+            items={items}
+            userDisplayName={user?.displayName || null}
+            onOpenYouTubeBrowser={handleOpenYouTubeBrowser}
+            onOpenDashboard={handleOpenDashboard}
+            onSignIn={handleSignIn}
+          />
+        )}
+
+        {activeTab === 'songs' && (
+          <SongsView
+            folders={folders}
+            songs={songs}
+            storedBlobIds={storedBlobIds}
+            viewMode={songsViewMode}
+            selectedFolderId={selectedFolderId}
+            currentTrackId={player.currentTrack?.id || null}
+            isPlaying={player.isPlaying}
+            onChangeViewMode={setSongsViewMode}
+            onSelectFolder={setSelectedFolderId}
+            onPlaySong={player.playTrack}
+            onTogglePlay={player.togglePlay}
+            onOpenDashboard={() => handleOpenDashboard({ type: 'audio' })}
+            onAttachOfflineFile={handleAttachOfflineFile}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onDeleteSong={handleDeleteMedia}
+          />
+        )}
+
+        {activeTab === 'videos' && (
+          <VideosView
+            videos={videos}
+            storedBlobIds={storedBlobIds}
+            onPlayVideo={(vid) => {
+              if (player.isPlaying) player.togglePlay();
+              setActiveVideoModal(vid);
+            }}
+            onOpenDashboard={() => handleOpenDashboard({ type: 'video' })}
+            onAttachOfflineFile={handleAttachOfflineFile}
+            onDeleteVideo={handleDeleteMedia}
+          />
+        )}
+      </main>
+
+      {/* Persistent Background Audio Mini-Player */}
+      <MiniPlayer
+        currentTrack={player.currentTrack}
+        isPlaying={player.isPlaying}
+        currentTime={player.currentTime}
+        duration={player.duration}
+        volume={player.volume}
+        repeatMode={player.repeatMode}
+        isShuffleOn={player.isShuffleOn}
+        playbackMode={player.playbackMode}
+        playbackNotice={player.playbackNotice}
+        isOfflineReady={
+          player.currentTrack
+            ? storedBlobIds.has(player.currentTrack.id) || player.currentTrack.hasLocalBlob
+            : false
+        }
+        onTogglePlay={player.togglePlay}
+        onNext={player.playNext}
+        onPrevious={player.playPrevious}
+        onSeek={player.seek}
+        onVolumeChange={player.updateVolume}
+        onCycleRepeat={player.cycleRepeat}
+        onToggleShuffle={player.toggleShuffle}
+        onAttachOfflineFile={handleAttachOfflineFile}
+        onClose={player.clearPlayer}
+      />
+
+      {/* Elevated Glass Footer Navigation */}
+      <nav
+        aria-label="گەڕانا سەرەکی"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#0B0E13]/88 pb-safe shadow-[0_-12px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      >
+        <div className="mx-auto grid h-16 max-w-xl grid-cols-3 items-center px-3">
+          {([
+            { id: 'home' as const, label: 'دەستپێک', icon: Home },
+            { id: 'songs' as const, label: 'ستران', icon: Music },
+            { id: 'videos' as const, label: 'ڤیدیو', icon: Video },
+          ]).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative mx-auto flex min-h-[48px] w-full max-w-[116px] flex-col items-center justify-center gap-1 rounded-2xl transition-all duration-150 active:scale-[0.96] ${
+                  active
+                    ? 'bg-[#E8AE42]/12 text-[#F4C364]'
+                    : 'text-[#8C95A4] hover:text-[#F6F4EF]'
+                }`}
+              >
+                {active && (
+                  <span className="absolute -top-1.5 h-[2.5px] w-7 rounded-full bg-[#E8AE42]" />
+                )}
+                <Icon size={20} strokeWidth={active ? 2.2 : 1.7} />
+                <span className="text-[11px] font-semibold">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Download & Import Dashboard Sheet */}
+      <DownloadDashboardSheet
+        open={dashboardOpen}
+        initialUrl={dashboardInitialUrl}
+        initialType={dashboardInitialType}
+        initialFile={dashboardInitialFile}
+        folders={folders}
+        onClose={() => setDashboardOpen(false)}
+        onSave={(payload) => handleSaveMedia(payload, true)}
+        onOpenYouTubeBrowser={() => handleOpenYouTubeBrowser()}
+      />
+
+      {/* Built-in Tarab-Style YouTube Website Browser */}
+      <InAppYouTubeBrowser
+        open={ytBrowserOpen}
+        initialQuery={ytBrowserQuery}
+        folders={folders}
+        onClose={() => setYtBrowserOpen(false)}
+        onSaveMedia={(payload) => handleSaveMedia(payload, false)}
+        onGoToLibrary={(type) => {
+          setActiveTab(type === 'audio' ? 'songs' : 'videos');
+          if (type === 'audio') {
+            setSongsViewMode('folders');
+            setSelectedFolderId(null);
+          }
+        }}
+      />
+
+      {/* Video Player Theater Modal */}
+      <VideoTheaterModal
+        video={activeVideoModal}
+        storedBlobIds={storedBlobIds}
+        isOnline={isOnline}
+        onClose={() => setActiveVideoModal(null)}
+      />
+
+      {/* Subtle Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl border border-[#E5A93C]/35 bg-[#1C2028] px-4 py-2.5 text-xs font-semibold text-[#F4F2EE] shadow-2xl ${
+            hasMiniPlayer ? 'bottom-36' : 'bottom-20'
+          }`}
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <DengURengApp />
+    </ErrorBoundary>
+  );
+}

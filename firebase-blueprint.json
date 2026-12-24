@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile scoped strictly to the owning Google account.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "ArtistFolder": {
+      "title": "ArtistFolder",
+      "description": "Folder grouping downloaded songs by artist or poet name.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "name", "coverUrl", "createdAt", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Saved audio song or video entry linked to YouTube, direct media URL, or local offline file.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["audio", "video"]
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["youtube", "direct", "local"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "folderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "youtubeId": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "durationSeconds": {
+          "type": "number"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "hasLocalBlob": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "type",
+        "sourceType",
+        "title",
+        "artist",
+        "folderId",
+        "youtubeId",
+        "sourceUrl",
+        "thumbnailUrl",
+        "durationSeconds",
+        "fileName",
+        "mimeType",
+        "hasLocalBlob",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only profile document storing Google account display info."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/ArtistFolder" },
+      "description": "User-owned poet/artist folders for grouping songs separately."
+    },
+    "/users/{userId}/mediaItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "User-owned songs and videos persisted across sign-in sessions."
+    }
+  }
+}

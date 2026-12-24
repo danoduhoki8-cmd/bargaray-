@@ -1,0 +1,6 @@
+{
+  "name": "دەنگ و ڕەنگ",
+  "description": "بەرنامێ دانلودکرن و پاراستنا ستران و ڤیدیویان ب شێوێ ئوفلاین، دگەل فولدەرێن هوزانڤانان، لێدانا د باکگراوندی دا، و گرێدانا گوگڵ.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

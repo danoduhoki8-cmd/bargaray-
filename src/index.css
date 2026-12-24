@@ -1,0 +1,135 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Noto Kufi Arabic', system-ui, -apple-system, sans-serif;
+    --font-body: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    --surface-canvas: #080A0D;
+    --surface-card: #11141A;
+    --surface-elevated: #181C24;
+    --accent-gold: #E8AE42;
+    --accent-gold-hover: #F4C364;
+    color-scheme: dark;
+  }
+
+  html {
+    font-family: var(--font-body);
+    background-color: var(--surface-canvas);
+    color: #F6F4EF;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #080A0D;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(232, 174, 66, 0.085), transparent 65%),
+      radial-gradient(ellipse 55% 40% at 85% 95%, rgba(230, 57, 70, 0.055), transparent 65%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-glass {
+  background: linear-gradient(180deg, rgba(24, 28, 36, 0.78) 0%, rgba(14, 17, 22, 0.86) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.gold-btn {
+  background: linear-gradient(135deg, #F4C364 0%, #DF9B2C 100%);
+  box-shadow: 0 8px 24px -8px rgba(232, 174, 66, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.gold-btn:hover {
+  background: linear-gradient(135deg, #F7CE7D 0%, #E8A93C 100%);
+}
+
+.yt-btn {
+  background: linear-gradient(135deg, #EF444F 0%, #C81E2B 100%);
+  box-shadow: 0 8px 24px -8px rgba(230, 57, 70, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.yt-btn:hover {
+  background: linear-gradient(135deg, #F65660 0%, #D92634 100%);
+}
+
+/* Smooth equalizer bars for active track */
+@keyframes eq-pulse {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-pulse 0.85s ease-in-out infinite;
+}
+
+.eq-bar-delay-1 { animation-delay: 0.2s; }
+.eq-bar-delay-2 { animation-delay: 0.4s; }
+
+/* Subtle custom range slider for audio progress & volume */
+input[type='range'].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].studio-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #F4C364;
+  box-shadow: 0 0 0 3px rgba(232, 174, 66, 0.22);
+  margin-top: -4.5px;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type='range'].studio-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.22);
+}
+
+input[type='range'].studio-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 9999px;
+  background: #F4C364;
+  box-shadow: 0 0 0 3px rgba(232, 174, 66, 0.22);
+}
+
+/* Clean scrollbar inside category strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

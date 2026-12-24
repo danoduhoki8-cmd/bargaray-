@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MediaItem } from '../types';
+import { getMediaBlob } from '../lib/offlineDb';
+import { shuffleArray } from '../lib/youtube';
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+
+  const [queue, setQueue] = useState<MediaItem[]>([]);
+  const [currentIndex, setCurrentIndex] = useState<number>(-1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(0.9);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
+  const [isShuffleOn, setIsShuffleOn] = useState(false);
+  const [playbackMode, setPlaybackMode] = useState<'audio' | 'youtube-embed' | 'none'>('none');
+  const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
+
+  const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+
+  const revokeObjectUrl = useCallback(() => {
+    if (activeObjectUrlRef.current) {
+      URL.revokeObjectURL(activeObjectUrlRef.current);
+      activeObjectUrlRef.current = null;
+    }
+  }, []);
+
+  const loadTrack = useCallback(
+    async (track: MediaItem, autoPlay = true) => {
+      setPlaybackNotice(null);
+      setCurrentTime(0);
+      setDuration(track.durationSeconds || 0);
+
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      // Priority 1: Local offline blob stored in IndexedDB (works 100% offline + background!)
+      const hasBlob = storedBlobIds.has(track.id) || track.hasLocalBlob;
+      if (hasBlob) {
+        const record = await getMediaBlob(track.id);
+        if (record && record.blob) {
+          revokeObjectUrl();
+          const url = URL.createObjectURL(record.blob);
+          activeObjectUrlRef.current = url;
+          audio.src = url;
+          audio.load();
+          setPlaybackMode('audio');
+          if (autoPlay) {
+            audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+          }
+          return;
+        }
+      }
+
+      // Priority 2: Direct HTTPS audio stream URL
+      if (track.sourceType === 'direct' && track.sourceUrl) {
+        if (!isOnline) {
+          setPlaybackMode('none');
+          setIsPlaying(false);
+          setPlaybackNotice('ئەڤ سترانە ل سەر ئامیرەی نەهاتیە هەڵگرتن و نوکە خەت نینە.');
+          return;
+        }
+        revokeObjectUrl();
+        audio.src = track.sourceUrl;
+        audio.load();
+        setPlaybackMode('audio');
+        if (autoPlay) {
+          audio.play().then(() => setIsPlaying(true)).catch(() => {
+            setIsPlaying(false);
+            setPlaybackNotice('نەهاتە لێدان. تکایە فایلا MP3 ژ ئامیرەی گرێبدە.');
+          });
+        }
+        return;
+      }
+
+      // Priority 3: YouTube online embed stream
+      if (track.sourceType === 'youtube' && track.youtubeId) {
+        audio.pause();
+        audio.src = '';
+        revokeObjectUrl();
+        if (!isOnline) {
+          setPlaybackMode('none');
+          setIsPlaying(false);
+          setPlaybackNotice('ئەڤ سترانە ژ یوتوبی یە. بو لێدانا بێ خەت، فایلا MP3 ژ ئامیرەی پێڤە گرێبدە.');
+          return;
+        }
+        setPlaybackMode('youtube-embed');
+        setIsPlaying(autoPlay);
+        return;
+      }
+
+      // Fallback when local file exists only on another device
+      audio.pause();
+      audio.src = '';
+      revokeObjectUrl();
+      setPlaybackMode('none');
+      setIsPlaying(false);
+      setPlaybackNotice('فایلا ڤێ سترانێ ل سەر ئامیرەیێ دی هاتیە هەڵگرتن، دووبارە فایلا وێ لێرە زێدە بکە.');
+    },
+    [isOnline, revokeObjectUrl, storedBlobIds]
+  );
+
+  const playTrack = useCallback(
+    (track: MediaItem, newQueue?: MediaItem[]) => {
+      const targetQueue = newQueue && newQueue.length > 0 ? newQueue : [track];
+      const finalQueue = isShuffleOn
+        ? [track, ...shuffleArray(targetQueue.filter((item) => item.id !== track.id))]
+        : targetQueue;
+      const idx = finalQueue.findIndex((item) => item.id === track.id);
+      setQueue(finalQueue);
+      setCurrentIndex(idx >= 0 ? idx : 0);
+      loadTrack(track, true);
+    },
+    [isShuffleOn, loadTrack]
+  );
+
+  const togglePlay = useCallback(() => {
+    if (!currentTrack) return;
+    if (playbackMode === 'youtube-embed') {
+      setIsPlaying((prev) => !prev);
+      return;
+    }
+    const audio = audioRef.current;
+    if (!audio || playbackMode !== 'audio') return;
+    if (audio.paused) {
+      audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+    } else {
+      audio.pause();
+      setIsPlaying(false);
+    }
+  }, [currentTrack, playbackMode]);
+
+  const playNext = useCallback(() => {
+    if (queue.length === 0) return;
+    if (repeatMode === 'one' && currentTrack && playbackMode === 'audio' && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      audioRef.current.play().then(() => setIsPlaying(true)).catch(() => undefined);
+      return;
+    }
+    let nextIdx = currentIndex + 1;
+    if (nextIdx >= queue.length) {
+      if (repeatMode === 'all' || isShuffleOn) {
+        nextIdx = 0;
+      } else {
+        setIsPlaying(false);
+        return;
+      }
+    }
+    setCurrentIndex(nextIdx);
+    loadTrack(queue[nextIdx], true);
+  }, [currentIndex, currentTrack, isShuffleOn, loadTrack, playbackMode, queue, repeatMode]);
+
+  const playPrevious = useCallback(() => {
+    if (queue.length === 0) return;
+    const audio = audioRef.current;
+    if (playbackMode === 'audio' && audio && audio.currentTime > 3) {
+      audio.currentTime = 0;
+      setCurrentTime(0);
+      return;
+    }
+    const prevIdx = currentIndex - 1 < 0 ? queue.length - 1 : currentIndex - 1;
+    setCurrentIndex(prevIdx);
+    loadTrack(queue[prevIdx], true);
+  }, [currentIndex, loadTrack, playbackMode, queue]);
+
+  const seek = useCallback(
+    (timeSec: number) => {
+      const audio = audioRef.current;
+      if (!audio || playbackMode !== 'audio') return;
+      const clamped = Math.max(0, Math.min(timeSec, audio.duration || duration || 0));
+      audio.currentTime = clamped;
+      setCurrentTime(clamped);
+    },
+    [duration, playbackMode]
+  );
+
+  const updateVolume = useCallback((val: number) => {
+    const clamped = Math.max(0, Math.min(1, val));
+    setVolume(clamped);
+    if (audioRef.current) {
+      audioRef.current.volume = clamped;
+    }
+  }, []);
+
+  const cycleRepeat = useCallback(() => {
+    setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
+  }, []);
+
+  const toggleShuffle = useCallback(() => {
+    setIsShuffleOn((prev) => !prev);
+  }, []);
+
+  const clearPlayer = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.src = '';
+    }
+    revokeObjectUrl();
+    setQueue([]);
+    setCurrentIndex(-1);
+    setIsPlaying(false);
+    setPlaybackMode('none');
+    setPlaybackNotice(null);
+    setCurrentTime(0);
+    setDuration(0);
+  }, [revokeObjectUrl]);
+
+  // Attach persistent HTML5 <audio> element listeners
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = volume;
+
+    const onTimeUpdate = () => setCurrentTime(audio.currentTime);
+    const onLoadedMeta = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+      }
+    };
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+    const onEnded = () => {
+      if (repeatMode === 'one') {
+        audio.currentTime = 0;
+        audio.play().catch(() => undefined);
+      } else {
+        playNext();
+      }
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onLoadedMeta);
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('ended', onEnded);
+
+    return () => {
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onLoadedMeta);
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('ended', onEnded);
+    };
+  }, [playNext, repeatMode, volume]);
+
+  // Browser Media Session API for background & lock-screen playback controls
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: 'دەنگ و ڕەنگ',
+        artwork: currentTrack.thumbnailUrl
+          ? [{ src: currentTrack.thumbnailUrl, sizes: '480x360', type: 'image/jpeg' }]
+          : [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+      });
+      navigator.mediaSession.setActionHandler('play', () => togglePlay());
+      navigator.mediaSession.setActionHandler('pause', () => togglePlay());
+      navigator.mediaSession.setActionHandler('previoustrack', () => playPrevious());
+      navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          seek(details.seekTime);
+        }
+      });
+    } catch {
+      // Some older webviews do not support all mediaSession actions
+    }
+  }, [currentTrack, playNext, playPrevious, seek, togglePlay]);
+
+  useEffect(() => {
+    return () => {
+      revokeObjectUrl();
+    };
+  }, [revokeObjectUrl]);
+
+  return {
+    audioRef,
+    queue,
+    currentTrack,
+    currentIndex,
+    isPlaying,
+    currentTime,
+    duration,
+    volume,
+    repeatMode,
+    isShuffleOn,
+    playbackMode,
+    playbackNotice,
+    playTrack,
+    togglePlay,
+    playNext,
+    playPrevious,
+    seek,
+    updateVolume,
+    cycleRepeat,
+    toggleShuffle,
+    clearPlayer,
+  };
+}
