@@ -178,7 +178,7 @@ export const SongsView: React.FC<SongsViewProps> = ({
             <span className="truncate">{song.artist}</span>
             <span aria-hidden="true">·</span>
             <span className={isOffline ? 'text-[#E5A93C]' : ''}>
-              {isOffline ? 'ئوفلاین' : 'یوتوب'}
+              {isOffline ? 'ئوفلاین' : 'یوتوب · ئونلاین'}
             </span>
             {song.durationSeconds > 0 && (
               <>

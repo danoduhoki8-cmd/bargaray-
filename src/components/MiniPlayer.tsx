@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
+  ChevronUp,
   Paperclip,
   Pause,
   Play,
@@ -61,11 +62,48 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   onClose,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const [ytPreviewCollapsed, setYtPreviewCollapsed] = useState(false);
   const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const lastYtIdRef = useRef<string | null>(null);
+
+  // Sync play/pause commands into the single mounted YouTube iframe via postMessage
+  useEffect(() => {
+    if (playbackMode !== 'youtube-embed' || !currentTrack?.youtubeId) return;
+    const win = ytIframeRef.current?.contentWindow;
+    if (!win) return;
+    // Skip sending pause right on initial mount of a new video so autoplay starts cleanly
+    if (lastYtIdRef.current !== currentTrack.youtubeId) {
+      lastYtIdRef.current = currentTrack.youtubeId;
+      return;
+    }
+    try {
+      win.postMessage(
+        JSON.stringify({
+          event: 'command',
+          func: isPlaying ? 'playVideo' : 'pauseVideo',
+          args: '',
+        }),
+        'https://www.youtube-nocookie.com'
+      );
+    } catch {
+      // Ignore cross-origin messaging errors
+    }
+  }, [currentTrack?.youtubeId, isPlaying, playbackMode]);
+
+  useEffect(() => {
+    if (currentTrack?.youtubeId) {
+      setYtPreviewCollapsed(false);
+    }
+  }, [currentTrack?.youtubeId]);
 
   if (!currentTrack) return null;
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const ytOrigin =
+    typeof window !== 'undefined' && window.location.origin.startsWith('http')
+      ? `&origin=${encodeURIComponent(window.location.origin)}`
+      : '';
 
   return (
     <>
@@ -83,22 +121,43 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
         }}
       />
 
-      {/* Keep YouTube iframe mounted with stable src so toggling play/pause or expanding never reloads it */}
+      {/* Single mounted YouTube iframe (never duplicated!) so audio never echoes or reloads */}
       {playbackMode === 'youtube-embed' && currentTrack.youtubeId && (
         <div
           className={
             expanded
-              ? 'pointer-events-none fixed -left-[9999px] h-1 w-1 opacity-0'
-              : 'pointer-events-none fixed bottom-36 left-3 z-30 h-20 w-36 overflow-hidden rounded-xl border border-white/15 bg-black shadow-2xl sm:left-5'
+              ? 'fixed inset-x-6 top-[92px] z-[60] mx-auto w-auto max-w-lg overflow-hidden rounded-2xl border border-white/12 bg-black shadow-2xl'
+              : ytPreviewCollapsed
+                ? 'pointer-events-none fixed -left-[9999px] h-[144px] w-[256px] opacity-0'
+                : 'fixed bottom-[136px] left-3 z-40 w-[256px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-white/15 bg-[#0C0E12] shadow-2xl sm:left-5'
           }
+          dir="rtl"
         >
-          <iframe
-            key={currentTrack.youtubeId}
-            src={`https://www.youtube-nocookie.com/embed/${currentTrack.youtubeId}?autoplay=1&rel=0&playsinline=1`}
-            title={currentTrack.title}
-            className="h-full w-full pointer-events-auto"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          />
+          {!expanded && (
+            <div className="flex items-center justify-between border-b border-white/10 bg-[#11141A] px-2.5 py-1.5 text-[11px] text-[#C7CCD6]">
+              <span className="truncate font-medium">ئونلاین ژ یوتوبی</span>
+              <button
+                type="button"
+                onClick={() => setYtPreviewCollapsed(true)}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#9BA3B0] hover:bg-white/10 hover:text-[#F6F4EF]"
+                aria-label="ڤەشارتنا وێنەیێ یوتوبی"
+                title="ڤەشارتن"
+              >
+                <ChevronDown size={14} />
+              </button>
+            </div>
+          )}
+          <div className="aspect-video w-full bg-black">
+            <iframe
+              ref={ytIframeRef}
+              key={currentTrack.youtubeId}
+              src={`https://www.youtube-nocookie.com/embed/${currentTrack.youtubeId}?autoplay=1&rel=0&playsinline=1&enablejsapi=1${ytOrigin}`}
+              title={currentTrack.title}
+              className="h-full w-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
         </div>
       )}
 
@@ -136,13 +195,28 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
               </p>
               <p className="truncate text-xs text-[#9BA3B0]">
                 {currentTrack.artist}
-                {isOfflineReady ? ' · ئوفلاین' : ''}
+                {isOfflineReady
+                  ? ' · ئوفلاین'
+                  : playbackMode === 'youtube-embed'
+                    ? ' · یوتوب ئونلاین'
+                    : ''}
               </p>
             </div>
           </button>
 
           {/* Compact Thumb Controls */}
           <div className="flex shrink-0 items-center gap-1.5">
+            {playbackMode === 'youtube-embed' && ytPreviewCollapsed && !expanded && (
+              <button
+                type="button"
+                onClick={() => setYtPreviewCollapsed(false)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-white/8 text-[#C7CCD6] hover:bg-white/14"
+                aria-label="نیشاندانا یوتوبی"
+                title="نیشاندانا یوتوبی"
+              >
+                <ChevronUp size={16} />
+              </button>
+            )}
             {playbackMode === 'youtube-embed' && !isOfflineReady && (
               <button
                 type="button"
@@ -226,18 +300,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
               </button>
             </div>
 
-            {/* Artwork / Embedded YouTube Player */}
-            <div className="my-6 flex flex-col items-center">
+            {/* Artwork or Spacer for Single Mounted YouTube Player */}
+            <div className={playbackMode === 'youtube-embed' && currentTrack.youtubeId ? 'mt-6 flex flex-1 flex-col items-center' : 'my-6 flex flex-col items-center'}>
               {playbackMode === 'youtube-embed' && currentTrack.youtubeId ? (
-                <div className="aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-black">
-                  <iframe
-                    src={`https://www.youtube-nocookie.com/embed/${currentTrack.youtubeId}?autoplay=${isPlaying ? 1 : 0}&rel=0&playsinline=1`}
-                    title={currentTrack.title}
-                    className="h-full w-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
+                <div className="aspect-video w-full shrink-0" aria-hidden="true" />
               ) : (
                 <MediaArtwork
                   itemId={currentTrack.id}

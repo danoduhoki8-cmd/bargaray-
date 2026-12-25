@@ -434,7 +434,7 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
                         className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#E5A93C] px-4 text-xs font-bold text-[#0C0E12] transition-colors hover:bg-[#F0BA52]"
                       >
                         <Download size={16} />
-                        <span>دانلودکرن</span>
+                        <span>زێدەکرنا لینکی</span>
                       </button>
                     )}
                   </div>
@@ -564,7 +564,7 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="font-display text-sm font-bold text-[#F4F2EE] sm:text-base">
-                    ڤێ ڤیدیویێ چاوا داخواز دکەی؟
+                    ئەڤ لینکە ل کیرێ بهێتە هەڵگرتن؟
                   </p>
                   <p className="truncate text-xs text-[#9BA3B0]">
                     {activeVideo.title}
@@ -587,8 +587,8 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
                   <Check size={20} className="shrink-0 text-[#E5A93C]" />
                   <span>
                     {savedNotice.type === 'audio'
-                      ? `وەک ستران د فولدەرێ «${savedNotice.folder}» دا هاتە هەڵگرتن!`
-                      : 'وەک ڤیدیو د بەشێ ڤیدیویان دا هاتە هەڵگرتن!'}
+                      ? `لینکێ سترانێ د فولدەرێ «${savedNotice.folder}» دا هاتە هەڵگرتن (ئونلاین)`
+                      : 'لینکێ ڤیدیویێ د بەشێ ڤیدیویان دا هاتە هەڵگرتن (ئونلاین)'}
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -689,7 +689,7 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
                     ) : (
                       <Music size={19} />
                     )}
-                    <span>وەک ستران</span>
+                    <span>لینک وەک ستران</span>
                   </button>
 
                   <button
@@ -703,14 +703,14 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
                     ) : (
                       <Video size={19} />
                     )}
-                    <span>وەک ڤیدیو</span>
+                    <span>لینک وەک ڤیدیو</span>
                   </button>
                 </div>
 
                 <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-[#9BA3B0]">
                   <Paperclip size={12} className="mt-0.5 shrink-0 text-[#E5A93C]" />
                   <span>
-                    یوتوب تەنێ ب خەت و دناڤ ئەپی دا کار دکەت. بۆ لێدانا د پشت شاشێ دا و بێ خەت، فایلا <strong>MP3 / MP4</strong> یان لینکێ ڕاستەوخۆ یێ MP3 زێدە بکە.
+                    یوتوب ناهێلیت ڤیدیو ب شێوێ فایلا ئوفلاین بهێنە دانلودکرن — لێرە تەنێ <strong>لینکێ یوتوبی (ئونلاین)</strong> دهێتە هەڵگرتن. بۆ بێ خەت و پشت شاشێ، فایلا <strong>MP3 / MP4</strong> یان لینکێ ڕاستەوخۆ یێ MP3 زێدە بکە.
                   </span>
                 </p>
 

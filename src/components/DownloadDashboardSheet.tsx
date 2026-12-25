@@ -275,7 +275,7 @@ export const DownloadDashboardSheet: React.FC<DownloadDashboardSheetProps> = ({
         <div className="flex items-center justify-between gap-4 border-b border-white/8 px-5 py-4">
           <div className="min-w-0">
             <h2 className="font-display text-lg font-bold text-[#F4F2EE]">
-              داشبوردێ دانلودکرن و زێدەکرنێ
+              زێدەکرنا ستران و ڤیدیویان
             </h2>
             <p className="mt-0.5 text-xs text-[#9BA3B0]">
               ستران یان ڤیدیو ژ یوتوبی، لینکێ ڕاستەوخۆ، یان ژ ئامیرێ خو زێدە بکە
@@ -407,7 +407,7 @@ export const DownloadDashboardSheet: React.FC<DownloadDashboardSheetProps> = ({
           {/* Format Selector: Song (Audio) vs Video */}
           <div className="mt-5">
             <span className="mb-2 block text-xs font-medium text-[#C7CCD6]">
-              جورێ دانلودکرنێ هەلبژێرە
+              جورێ هەڵگرتنێ هەلبژێرە
             </span>
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#0C0E12] p-1">
               <button
@@ -516,12 +516,20 @@ export const DownloadDashboardSheet: React.FC<DownloadDashboardSheetProps> = ({
             </div>
           )}
 
-          {/* Honest offline behavior guidance for YouTube */}
+          {/* Honest offline behavior guidance for YouTube vs direct MP3/MP4 */}
           {sourceType === 'youtube' && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-white/8 bg-[#0C0E12]/70 p-3.5 text-xs leading-relaxed text-[#9BA3B0]">
+            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/8 p-3.5 text-xs leading-relaxed text-[#E7D8B7]">
               <FileAudio size={16} className="mt-0.5 shrink-0 text-[#E5A93C]" />
               <p>
-                لینک و وێنێ یوتوبی دئێکسەر د ناڤ ئیمێلێ تە و فولدەرێ هوزانڤانی دا دهێنە پاراستن. ژبەر قەدەغەکرنا یوتوبی بو وەرگرتنا دەنگێ ڕاستەوخۆ، بو لێدانا ١٠٠٪ بێ خەت تو دشێی فایلا MP3 یان MP4 یا خو ب ئاسانی گرێبدەی.
+                لینکێ یوتوبی تەنێ وەک <strong>لینکێ ئونلاین</strong> دهێتە هەڵگرتن — بێ خەت کار ناکەت و ل دەمێ دەرکەفتنێ دڕاوەستیت. بۆ دانلودکرن و لێدانا ١٠٠٪ بێ خەت و پشت شاشێ، <strong>فایلا MP3 / MP4</strong> ژ ئامیرەی هەلبژێرە یان لینکێ ڕاستەوخۆ یێ MP3 / MP4 بنڤیسە.
+              </p>
+            </div>
+          )}
+          {sourceType === 'direct' && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#E5A93C]/30 bg-[#E5A93C]/10 p-3.5 text-xs leading-relaxed text-[#F4E3BC]">
+              <Check size={16} className="mt-0.5 shrink-0 text-[#E5A93C]" />
+              <p>
+                ئەڤ لینکێ ڕاستەوخۆ یێ MP3 / MP4 دێ ب تەمامی ل سەر ئامیرەی هێتە دانلودکرن، و د دەمێ بێ خەت و پشت شاشێ دا کار دکەت.
               </p>
             </div>
           )}

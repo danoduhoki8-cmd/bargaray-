@@ -27,15 +27,18 @@ export const VideoTheaterModal: React.FC<VideoTheaterModalProps> = ({
     if (!video) return;
 
     const load = async () => {
-      if (storedBlobIds.has(video.id) || video.hasLocalBlob) {
-        setLoading(true);
-        const record = await getMediaBlob(video.id);
-        if (active && record?.blob) {
-          createdUrl = URL.createObjectURL(record.blob);
-          setBlobUrl(createdUrl);
-        }
-        if (active) setLoading(false);
+      setLoading(true);
+      const record = await getMediaBlob(video.id);
+      if (active && record?.blob) {
+        const fallbackMime = record.mimeType || video.mimeType || 'video/mp4';
+        const playableBlob =
+          record.blob.type && record.blob.type.length > 0
+            ? record.blob
+            : new Blob([record.blob], { type: fallbackMime });
+        createdUrl = URL.createObjectURL(playableBlob);
+        setBlobUrl(createdUrl);
       }
+      if (active) setLoading(false);
     };
 
     void load();

@@ -161,7 +161,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
                         <span className="truncate">{video.artist}</span>
                         <span aria-hidden="true">·</span>
                         <span className={isOffline ? 'text-[#E5A93C]' : ''}>
-                          {isOffline ? 'ئوفلاین' : 'یوتوب'}
+                          {isOffline ? 'ئوفلاین' : 'یوتوب · ئونلاین'}
                         </span>
                         {video.durationSeconds > 0 && (
                           <>
