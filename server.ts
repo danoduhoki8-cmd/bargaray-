@@ -328,10 +328,12 @@ async function startServer() {
           next();
           return;
         }
-        const patched = result.code.replace(
-          /await wsTransport\.connect\(handlers\);/g,
-          'return;'
-        );
+        const patched = result.code
+          .replace(/await wsTransport\.connect\(handlers\);/g, 'return;')
+          .replace(
+            /ws\.send\(JSON\.stringify\(data\)\);/g,
+            'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
+          );
         res.setHeader('Content-Type', 'application/javascript');
         res.setHeader('Cache-Control', 'no-store');
         res.send(patched);
