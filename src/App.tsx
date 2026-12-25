@@ -122,7 +122,7 @@ function DengURengApp() {
 
   const player = useMediaPlayer(storedBlobIds, isOnline);
 
-  // Track Firebase Google Auth session
+  // Track Firebase Google Auth session (do NOT re-subscribe on isOnline toggle!)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
@@ -134,7 +134,7 @@ function DengURengApp() {
           setFolders(cached.folders);
           setItems(cached.items);
         }
-        if (isOnline) {
+        if (navigator.onLine) {
           void upsertUserProfile(nextUser).catch(() => undefined);
         }
       } else {
@@ -145,19 +145,20 @@ function DengURengApp() {
       }
     });
     return unsub;
-  }, [isOnline]);
+  }, []);
 
   // Live Firestore sync strictly gated on authReady && user
   useEffect(() => {
     if (!authReady || !user) return;
 
-    let latestFolders: ArtistFolder[] = [];
-    let latestItems: MediaItem[] = [];
+    const cached = loadLocalLibrary(user.uid);
+    let latestFolders: ArtistFolder[] = cached.folders;
+    let latestItems: MediaItem[] = cached.items;
     let foldersLoaded = false;
     let itemsLoaded = false;
 
     const tryMergeGuest = () => {
-      if (!foldersLoaded || !itemsLoaded) return;
+      if (!foldersLoaded || !itemsLoaded || !navigator.onLine) return;
       if (syncedGuestUidRef.current === user.uid) return;
       syncedGuestUidRef.current = user.uid;
 
@@ -180,17 +181,27 @@ function DengURengApp() {
         .catch(() => undefined);
     };
 
-    const unsubFolders = subscribeUserFolders(user.uid, (nextFolders) => {
+    const unsubFolders = subscribeUserFolders(user.uid, (nextFolders, meta) => {
+      // Never wipe a non-empty local backup with an empty offline cache snapshot
+      if (meta.fromCache && !navigator.onLine && nextFolders.length === 0 && latestFolders.length > 0) {
+        setFolders(latestFolders);
+        return;
+      }
       latestFolders = nextFolders;
-      foldersLoaded = true;
+      foldersLoaded = !meta.fromCache;
       setFolders(nextFolders);
       saveLocalLibrary(user.uid, nextFolders, latestItems);
       tryMergeGuest();
     });
 
-    const unsubItems = subscribeUserMediaItems(user.uid, (nextItems) => {
+    const unsubItems = subscribeUserMediaItems(user.uid, (nextItems, meta) => {
+      // Never wipe a non-empty local backup with an empty offline cache snapshot
+      if (meta.fromCache && !navigator.onLine && nextItems.length === 0 && latestItems.length > 0) {
+        setItems(latestItems);
+        return;
+      }
       latestItems = nextItems;
-      itemsLoaded = true;
+      itemsLoaded = !meta.fromCache;
       setItems(nextItems);
       saveLocalLibrary(user.uid, latestFolders, nextItems);
       tryMergeGuest();
@@ -202,10 +213,16 @@ function DengURengApp() {
     };
   }, [authReady, user, showToast]);
 
-  // Persist guest snapshot whenever guest edits locally
+  // Keep local offline snapshot persisted for both guest and signed-in accounts
   useEffect(() => {
-    if (!authReady || user) return;
-    saveLocalLibrary('guest', folders, items);
+    if (!authReady) return;
+    if (!user) {
+      saveLocalLibrary('guest', folders, items);
+      return;
+    }
+    if (folders.length > 0 || items.length > 0) {
+      saveLocalLibrary(user.uid, folders, items);
+    }
   }, [authReady, user, folders, items]);
 
   const songs = useMemo(() => items.filter((i) => i.type === 'audio'), [items]);
@@ -373,19 +390,27 @@ function DengURengApp() {
       updatedAtMs: now,
     };
 
+    // Optimistically update UI & local backup immediately so offline saves never vanish
+    const nextFolders = newFolderToCreate
+      ? [...folders, newFolderToCreate].sort((a, b) => a.name.localeCompare(b.name, 'ku'))
+      : folders;
+    const nextItems = [newItem, ...items];
+    if (newFolderToCreate) {
+      setFolders(nextFolders);
+    }
+    setItems(nextItems);
+    saveLocalLibrary(ownerId, nextFolders, nextItems);
+
     if (user) {
       const updateCover =
         targetFolder && !newFolderToCreate && !targetFolder.coverUrl && payload.thumbnailUrl
           ? { folderId: targetFolder.id, coverUrl: payload.thumbnailUrl }
           : null;
-      await saveMediaWithFolderAtomically(user.uid, newItem, newFolderToCreate, updateCover);
-    } else {
-      if (newFolderToCreate) {
-        setFolders((prev) =>
-          [...prev, newFolderToCreate!].sort((a, b) => a.name.localeCompare(b.name, 'ku'))
-        );
+      if (navigator.onLine) {
+        await saveMediaWithFolderAtomically(user.uid, newItem, newFolderToCreate, updateCover);
+      } else {
+        void saveMediaWithFolderAtomically(user.uid, newItem, newFolderToCreate, updateCover).catch(() => undefined);
       }
-      setItems((prev) => [newItem, ...prev]);
     }
 
     if (payload.type === 'audio') {

@@ -57,7 +57,7 @@ export async function upsertUserProfile(user: User): Promise<void> {
 
 export function subscribeUserFolders(
   uid: string,
-  onData: (folders: ArtistFolder[]) => void
+  onData: (folders: ArtistFolder[], meta: { fromCache: boolean }) => void
 ): () => void {
   const path = `users/${uid}/folders`;
   const q = query(
@@ -80,9 +80,10 @@ export function subscribeUserFolders(
         };
       });
       next.sort((a, b) => a.name.localeCompare(b.name, 'ku'));
-      onData(next);
+      onData(next, { fromCache: snapshot.metadata.fromCache });
     },
     (error) => {
+      if (!navigator.onLine) return;
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -90,7 +91,7 @@ export function subscribeUserFolders(
 
 export function subscribeUserMediaItems(
   uid: string,
-  onData: (items: MediaItem[]) => void
+  onData: (items: MediaItem[], meta: { fromCache: boolean }) => void
 ): () => void {
   const path = `users/${uid}/mediaItems`;
   const q = query(
@@ -129,9 +130,10 @@ export function subscribeUserMediaItems(
         };
       });
       next.sort((a, b) => b.createdAtMs - a.createdAtMs);
-      onData(next);
+      onData(next, { fromCache: snapshot.metadata.fromCache });
     },
     (error) => {
+      if (!navigator.onLine) return;
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
