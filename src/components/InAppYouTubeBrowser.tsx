@@ -22,7 +22,7 @@ import {
   type MediaType,
   type YouTubeSearchVideo,
 } from '../types';
-import { apiUrl } from '../lib/api';
+import { fetchYouTubeVideoInfo, searchYouTubeVideos } from '../lib/youtubeClient';
 import { extractYouTubeId } from '../lib/youtube';
 import type { SaveMediaPayload } from './DownloadDashboardSheet';
 import { MediaArtwork } from './MediaArtwork';
@@ -81,19 +81,17 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
       setSearchError(null);
       setIsLoading(true);
       try {
-        const params = new URLSearchParams({ q: cleaned });
-        if (useLatest) params.set('sort', 'date');
-        if (options?.refresh) params.set('refresh', '1');
-        const res = await fetch(apiUrl(`/api/youtube/search?${params.toString()}`));
-        const data = (await res.json()) as { items?: YouTubeSearchVideo[]; error?: string };
-        if (!res.ok) {
-          setSearchError(data.error || 'ئەنجام نەهاتنە دیتن، دوبارە هەوڵ بدە.');
-          setResults([]);
-        } else {
-          setResults(Array.isArray(data.items) ? data.items : []);
-        }
-      } catch {
-        setSearchError('پەیوەندی ب یوتوبی نەهاتە کرن. دڵنیابە خەتێ تە هەیە.');
+        const items = await searchYouTubeVideos(cleaned, {
+          latest: useLatest,
+          refresh: options?.refresh,
+        });
+        setResults(items);
+      } catch (err) {
+        setSearchError(
+          err instanceof Error
+            ? err.message
+            : 'پەیوەندی ب یوتوبی نەهاتە کرن. دڵنیابە خەتێ تە هەیە.'
+        );
         setResults([]);
       } finally {
         setIsLoading(false);
@@ -134,14 +132,7 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
       setSearchError(null);
       setIsLoading(true);
       try {
-        const res = await fetch(apiUrl(`/api/youtube/info?url=${encodeURIComponent(rawUrl)}`));
-        const data = (await res.json()) as {
-          youtubeId?: string;
-          title?: string;
-          artist?: string;
-          thumbnailUrl?: string;
-          watchUrl?: string;
-        };
+        const data = await fetchYouTubeVideoInfo(rawUrl);
         const video: YouTubeSearchVideo = {
           youtubeId: data.youtubeId || ytId,
           title: data.title || 'ڤیدیویا یوتوبی',
@@ -250,7 +241,7 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#080A0D] text-[#F6F4EF]" dir="rtl">
       {/* Built-in YouTube Website Top Browser Bar */}
-      <header className="shrink-0 border-b border-white/10 bg-[#0E1117]/92 px-3 py-2.5 backdrop-blur-xl sm:px-5">
+      <header className="shrink-0 border-b border-white/10 bg-[#0E1117]/92 px-3 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 backdrop-blur-xl sm:px-5">
         <div className="mx-auto flex max-w-7xl items-center gap-2 sm:gap-3">
           {/* Back button (if watching a video -> back to results, else close browser) */}
           <button

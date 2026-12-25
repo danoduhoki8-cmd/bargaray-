@@ -40,6 +40,7 @@ import {
   normalizeFolderKey,
   readMediaDuration,
 } from './lib/youtube';
+import { isNativePlatform } from './lib/youtubeClient';
 import {
   type AppTab,
   type ArtistFolder,
@@ -211,12 +212,23 @@ function DengURengApp() {
   );
 
   const handleSignIn = async () => {
+    if (isNativePlatform()) {
+      showToast('دناڤ APK دا چوونا ژوور ب گوگڵ کار ناکەت. هەمی تشتێن تە ل سەر موبایلا تە پاراستینە.');
+      return;
+    }
     setAuthBusy(true);
     try {
       await signInWithGoogle();
       showToast('چوونە ژوور ب گوگڵ سەرکەفتی بوو.');
-    } catch {
-      showToast('چوونە ژوور نەهاتە تەمامکرن، دوبارە هەوڵ بدە.');
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-blocked') {
+        showToast('پەنجەرا گوگڵ هاتە گرتن. ڕێکێ بدە popup د براوزەری دا.');
+      } else if (code === 'auth/unauthorized-domain') {
+        showToast('ئەڤ ناڤونیشانە د Firebase دا ڕێک پێ نەهاتیە دان.');
+      } else {
+        showToast('چوونە ژوور نەهاتە تەمامکرن، دوبارە هەوڵ بدە.');
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -448,7 +460,7 @@ function DengURengApp() {
       <audio ref={player.audioRef} preload="metadata" className="hidden" />
 
       {/* Ultra-clean Floating Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/6 bg-[#080A0D]/75 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/6 bg-[#080A0D]/75 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-end gap-4 px-4 md:px-8">
           {/* Actions: PWA Install + Google Sign-In / Account Menu */}
           <div className="flex shrink-0 items-center gap-2.5">
@@ -614,7 +626,7 @@ function DengURengApp() {
       {/* Elevated Glass Footer Navigation */}
       <nav
         aria-label="گەڕانا سەرەکی"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#0B0E13]/88 pb-safe shadow-[0_-12px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#0B0E13]/88 pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl"
       >
         <div className="mx-auto grid h-16 max-w-xl grid-cols-3 items-center px-3">
           {([
@@ -685,7 +697,7 @@ function DengURengApp() {
       {/* Subtle Toast Notification */}
       {toast && (
         <div
-          className={`fixed left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl border border-[#E5A93C]/35 bg-[#1C2028] px-4 py-2.5 text-xs font-semibold text-[#F4F2EE] shadow-2xl ${
+          className={`fixed left-1/2 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-xl border border-[#E5A93C]/35 bg-[#1C2028] px-4 py-2.5 text-center text-xs leading-relaxed font-semibold text-[#F4F2EE] shadow-2xl ${
             hasMiniPlayer ? 'bottom-36' : 'bottom-20'
           }`}
         >

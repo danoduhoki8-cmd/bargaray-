@@ -17,7 +17,7 @@ import {
   type MediaSourceType,
   type MediaType,
 } from '../types';
-import { apiUrl } from '../lib/api';
+import { fetchYouTubeVideoInfo } from '../lib/youtubeClient';
 import {
   extractYouTubeId,
   isDirectMediaUrl,
@@ -152,25 +152,19 @@ export const DownloadDashboardSheet: React.FC<DownloadDashboardSheetProps> = ({
       setIsFetchingMeta(true);
 
       try {
-        const res = await fetch(apiUrl(`/api/youtube/info?url=${encodeURIComponent(cleaned)}`));
-        const data = (await res.json()) as {
-          title?: string;
-          artist?: string;
-          thumbnailUrl?: string;
-          error?: string;
-        };
-        if (!res.ok) {
-          setErrorMsg(data.error || 'زانیاریێن یوتوبی نەهاتنە ئینان، تو دشێی ب دەستی بنڤیسی.');
-        } else {
-          if (data.title) setTitle(data.title);
-          if (data.artist) {
-            setArtist(data.artist);
-            setFolderName(data.artist);
-          }
-          if (data.thumbnailUrl) setThumbnailUrl(data.thumbnailUrl);
+        const data = await fetchYouTubeVideoInfo(cleaned);
+        if (data.title) setTitle(data.title);
+        if (data.artist) {
+          setArtist(data.artist);
+          setFolderName(data.artist);
         }
-      } catch {
-        setErrorMsg('پەیوەندی ب سێرڤەری نەهاتە کرن. تو دشێی ناڤی ب دەستی بنڤیسی.');
+        if (data.thumbnailUrl) setThumbnailUrl(data.thumbnailUrl);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'زانیاریێن یوتوبی نەهاتنە ئینان، تو دشێی ب دەستی بنڤیسی.'
+        );
       } finally {
         setIsFetchingMeta(false);
       }
