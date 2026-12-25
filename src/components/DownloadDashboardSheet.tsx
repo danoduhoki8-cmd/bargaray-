@@ -17,6 +17,7 @@ import {
   type MediaSourceType,
   type MediaType,
 } from '../types';
+import { apiUrl } from '../lib/api';
 import {
   extractYouTubeId,
   isDirectMediaUrl,
@@ -151,7 +152,7 @@ export const DownloadDashboardSheet: React.FC<DownloadDashboardSheetProps> = ({
       setIsFetchingMeta(true);
 
       try {
-        const res = await fetch(`/api/youtube/info?url=${encodeURIComponent(cleaned)}`);
+        const res = await fetch(apiUrl(`/api/youtube/info?url=${encodeURIComponent(cleaned)}`));
         const data = (await res.json()) as {
           title?: string;
           artist?: string;

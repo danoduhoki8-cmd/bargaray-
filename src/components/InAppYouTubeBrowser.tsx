@@ -22,6 +22,7 @@ import {
   type MediaType,
   type YouTubeSearchVideo,
 } from '../types';
+import { apiUrl } from '../lib/api';
 import { extractYouTubeId } from '../lib/youtube';
 import type { SaveMediaPayload } from './DownloadDashboardSheet';
 import { MediaArtwork } from './MediaArtwork';
@@ -83,7 +84,7 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
         const params = new URLSearchParams({ q: cleaned });
         if (useLatest) params.set('sort', 'date');
         if (options?.refresh) params.set('refresh', '1');
-        const res = await fetch(`/api/youtube/search?${params.toString()}`);
+        const res = await fetch(apiUrl(`/api/youtube/search?${params.toString()}`));
         const data = (await res.json()) as { items?: YouTubeSearchVideo[]; error?: string };
         if (!res.ok) {
           setSearchError(data.error || 'ئەنجام نەهاتنە دیتن، دوبارە هەوڵ بدە.');
@@ -133,7 +134,7 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
       setSearchError(null);
       setIsLoading(true);
       try {
-        const res = await fetch(`/api/youtube/info?url=${encodeURIComponent(rawUrl)}`);
+        const res = await fetch(apiUrl(`/api/youtube/info?url=${encodeURIComponent(rawUrl)}`));
         const data = (await res.json()) as {
           youtubeId?: string;
           title?: string;

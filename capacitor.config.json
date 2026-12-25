@@ -1,0 +1,12 @@
+{
+  "appId": "com.bargaray.app",
+  "appName": "BARGARAY",
+  "webDir": "dist",
+  "backgroundColor": "#080A0D",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#080A0D"
+  }
+}

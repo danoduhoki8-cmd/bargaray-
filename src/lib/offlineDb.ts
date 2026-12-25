@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { ArtistFolder, MediaItem } from '../types';
+import { apiUrl } from './api';
 
 interface StoredBlobRecord {
   id: string;
@@ -126,7 +127,7 @@ export async function deleteThumbnailBlob(id: string): Promise<void> {
 export async function cacheYouTubeThumbnail(itemId: string, youtubeId: string): Promise<void> {
   if (!youtubeId || !navigator.onLine) return;
   try {
-    const res = await fetch(`/api/media/thumbnail?id=${encodeURIComponent(youtubeId)}`);
+    const res = await fetch(apiUrl(`/api/media/thumbnail?id=${encodeURIComponent(youtubeId)}`));
     if (!res.ok) return;
     const blob = await res.blob();
     if (blob.size > 0 && blob.type.startsWith('image/')) {
