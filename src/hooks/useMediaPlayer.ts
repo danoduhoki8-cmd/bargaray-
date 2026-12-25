@@ -299,11 +299,16 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
   }, []);
 
   // Push track metadata & playing state to Android foreground notification service
+  const hadTrackRef = useRef(false);
   useEffect(() => {
     if (!currentTrack) {
-      void stopMediaNotification();
+      if (hadTrackRef.current) {
+        hadTrackRef.current = false;
+        void stopMediaNotification();
+      }
       return;
     }
+    hadTrackRef.current = true;
     void updateMediaNotification({
       title: currentTrack.title,
       artist: currentTrack.artist || 'BARGARAY',

@@ -13,19 +13,23 @@ export interface NativeGoogleSignInResult {
   message?: string;
 }
 
+interface ListenerHandle {
+  remove?: () => void | Promise<void>;
+}
+
 interface MediaControlsPluginInterface {
-  updateState(opts: { title: string; artist: string; isPlaying: boolean }): Promise<void>;
-  stop(): Promise<void>;
-  addListener(
+  updateState?: (opts: { title: string; artist: string; isPlaying: boolean }) => unknown;
+  stop?: () => unknown;
+  addListener?: (
     eventName: 'mediaAction',
     listener: (data: { action?: string }) => void
-  ): Promise<{ remove: () => Promise<void> }>;
+  ) => ListenerHandle | Promise<ListenerHandle> | unknown;
 }
 
 interface NativeGoogleAuthPluginInterface {
-  signIn(opts: { serverClientId: string }): Promise<NativeGoogleSignInResult>;
-  signOut(opts: { serverClientId: string }): Promise<void>;
-  getAppIdentity(): Promise<{ packageName: string; sha1: string }>;
+  signIn?: (opts: { serverClientId: string }) => Promise<NativeGoogleSignInResult>;
+  signOut?: (opts: { serverClientId: string }) => Promise<void>;
+  getAppIdentity?: () => Promise<{ packageName: string; sha1: string }>;
 }
 
 interface CapacitorPluginsWindow extends Window {
@@ -38,13 +42,21 @@ interface CapacitorPluginsWindow extends Window {
 }
 
 function getMediaControls(): MediaControlsPluginInterface | null {
-  if (!isNativePlatform() || typeof window === 'undefined') return null;
-  return (window as CapacitorPluginsWindow).Capacitor?.Plugins?.MediaControls ?? null;
+  try {
+    if (!isNativePlatform() || typeof window === 'undefined') return null;
+    return (window as CapacitorPluginsWindow).Capacitor?.Plugins?.MediaControls ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function getNativeGoogleAuth(): NativeGoogleAuthPluginInterface | null {
-  if (!isNativePlatform() || typeof window === 'undefined') return null;
-  return (window as CapacitorPluginsWindow).Capacitor?.Plugins?.NativeGoogleAuth ?? null;
+  try {
+    if (!isNativePlatform() || typeof window === 'undefined') return null;
+    return (window as CapacitorPluginsWindow).Capacitor?.Plugins?.NativeGoogleAuth ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function updateMediaNotification(opts: {
@@ -53,9 +65,9 @@ export async function updateMediaNotification(opts: {
   isPlaying: boolean;
 }): Promise<void> {
   const plugin = getMediaControls();
-  if (!plugin) return;
+  if (!plugin || typeof plugin.updateState !== 'function') return;
   try {
-    await plugin.updateState(opts);
+    await Promise.resolve(plugin.updateState(opts));
   } catch {
     // Non-fatal if OS restricts background notification start
   }
@@ -63,9 +75,9 @@ export async function updateMediaNotification(opts: {
 
 export async function stopMediaNotification(): Promise<void> {
   const plugin = getMediaControls();
-  if (!plugin) return;
+  if (!plugin || typeof plugin.stop !== 'function') return;
   try {
-    await plugin.stop();
+    await Promise.resolve(plugin.stop());
   } catch {
     // Ignore cleanup errors
   }
@@ -80,28 +92,47 @@ export function subscribeNativeMediaActions(
   }
 
   let removed = false;
-  let removeHandle: (() => Promise<void>) | null = null;
+  let removeFn: (() => void | Promise<void>) | null = null;
 
-  plugin
-    .addListener('mediaAction', (data) => {
-      const act = data?.action;
-      if (act === 'play' || act === 'pause' || act === 'next' || act === 'previous' || act === 'stop') {
-        handler(act);
+  try {
+    const maybeHandle = plugin.addListener('mediaAction', (data) => {
+      try {
+        const act = data?.action;
+        if (act === 'play' || act === 'pause' || act === 'next' || act === 'previous' || act === 'stop') {
+          handler(act);
+        }
+      } catch {
+        // Never crash app from a native event callback
       }
-    })
-    .then((handle) => {
-      if (removed) {
-        void handle.remove();
-      } else {
-        removeHandle = handle.remove;
-      }
-    })
-    .catch(() => undefined);
+    });
+
+    if (maybeHandle && typeof (maybeHandle as Promise<ListenerHandle>).then === 'function') {
+      (maybeHandle as Promise<ListenerHandle>)
+        .then((resolved) => {
+          if (resolved && typeof resolved.remove === 'function') {
+            if (removed) {
+              void Promise.resolve(resolved.remove()).catch(() => undefined);
+            } else {
+              removeFn = resolved.remove.bind(resolved);
+            }
+          }
+        })
+        .catch(() => undefined);
+    } else if (maybeHandle && typeof (maybeHandle as ListenerHandle).remove === 'function') {
+      removeFn = (maybeHandle as ListenerHandle).remove!.bind(maybeHandle);
+    }
+  } catch {
+    return () => undefined;
+  }
 
   return () => {
     removed = true;
-    if (removeHandle) {
-      void removeHandle();
+    if (removeFn) {
+      try {
+        void Promise.resolve(removeFn()).catch(() => undefined);
+      } catch {
+        // Ignore cleanup errors
+      }
     }
   };
 }
@@ -110,7 +141,7 @@ export async function nativeGoogleSignIn(
   serverClientId: string
 ): Promise<NativeGoogleSignInResult> {
   const plugin = getNativeGoogleAuth();
-  if (!plugin) {
+  if (!plugin || typeof plugin.signIn !== 'function') {
     return {
       ok: false,
       statusCode: 'PLUGIN_UNAVAILABLE',
@@ -121,9 +152,9 @@ export async function nativeGoogleSignIn(
 
 export async function nativeGoogleSignOut(serverClientId: string): Promise<void> {
   const plugin = getNativeGoogleAuth();
-  if (!plugin) return;
+  if (!plugin || typeof plugin.signOut !== 'function') return;
   try {
-    await plugin.signOut({ serverClientId });
+    await Promise.resolve(plugin.signOut({ serverClientId }));
   } catch {
     // Ignore sign-out errors
   }

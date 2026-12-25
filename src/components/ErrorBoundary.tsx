@@ -35,6 +35,14 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <p className="text-sm leading-relaxed text-[#9BA3B0]">
               تکایە پەڕێ دووبارە ڤەکە. زانیاریێن تە یێن پاراستی دێ وەک خو مینن.
             </p>
+            {this.state.message && (
+              <p
+                className="max-h-24 overflow-auto rounded-lg border border-white/10 bg-[#0C0E12] px-3 py-2 font-mono text-[11px] text-[#9BA3B0] break-all"
+                dir="ltr"
+              >
+                {this.state.message}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => window.location.reload()}
