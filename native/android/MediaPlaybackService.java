@@ -9,9 +9,6 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -54,8 +51,6 @@ public class MediaPlaybackService extends Service {
 
     private MediaSession mediaSession;
     private PowerManager.WakeLock wakeLock;
-    private AudioManager audioManager;
-    private AudioFocusRequest focusRequest;
 
     private Bitmap fallbackArt;
     private Bitmap currentArtwork;
@@ -69,23 +64,11 @@ public class MediaPlaybackService extends Service {
     private long currentPositionMs = 0L;
     private long currentDurationMs = 0L;
 
-    private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS
-            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            currentIsPlaying = false;
-            dispatchAction("pause");
-            updateWakeLock(false);
-            updateForeground();
-        }
-    };
-
     @Override
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
-        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
 
-        // Load real PNG drawable so lock-screen art is never null (adaptive XML mipmap returns null)
         int artResId = getResources().getIdentifier("bargaray_art", "drawable", getPackageName());
         if (artResId != 0) {
             fallbackArt = BitmapFactory.decodeResource(getResources(), artResId);
@@ -101,6 +84,9 @@ public class MediaPlaybackService extends Service {
             wakeLock.setReferenceCounted(false);
         }
 
+        // Note: Do NOT request Android AudioFocus here! The WebView itself manages
+        // AudioFocus for HTML5 <audio>. Requesting focus here steals it from our own
+        // WebView and causes an instant play/pause loop.
         mediaSession = new MediaSession(this, "BARGARAYMediaSession");
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override
@@ -136,46 +122,6 @@ public class MediaPlaybackService extends Service {
         ActionListener listener = actionListener;
         if (listener != null) {
             listener.onMediaAction(action);
-        }
-    }
-
-    private void requestAudioFocus() {
-        if (audioManager == null) return;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (focusRequest == null) {
-                    AudioAttributes attrs = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build();
-                    focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                        .setAudioAttributes(attrs)
-                        .setOnAudioFocusChangeListener(focusChangeListener)
-                        .build();
-                }
-                audioManager.requestAudioFocus(focusRequest);
-            } else {
-                audioManager.requestAudioFocus(
-                    focusChangeListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
-                );
-            }
-        } catch (Exception ignored) {
-            // Ignore audio focus restrictions
-        }
-    }
-
-    private void abandonAudioFocus() {
-        if (audioManager == null) return;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
-                audioManager.abandonAudioFocusRequest(focusRequest);
-            } else {
-                audioManager.abandonAudioFocus(focusChangeListener);
-            }
-        } catch (Exception ignored) {
-            // Ignore
         }
     }
 
@@ -250,7 +196,6 @@ public class MediaPlaybackService extends Service {
         }
         if (ACTION_PLAY.equals(action)) {
             currentIsPlaying = true;
-            requestAudioFocus();
             updateWakeLock(true);
             dispatchAction("play");
             updateForeground();
@@ -265,9 +210,6 @@ public class MediaPlaybackService extends Service {
         }
         if (ACTION_TOGGLE.equals(action)) {
             currentIsPlaying = !currentIsPlaying;
-            if (currentIsPlaying) {
-                requestAudioFocus();
-            }
             updateWakeLock(currentIsPlaying);
             dispatchAction(currentIsPlaying ? "play" : "pause");
             updateForeground();
@@ -292,9 +234,6 @@ public class MediaPlaybackService extends Service {
         currentIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, currentIsPlaying);
         isMediaActive = true;
 
-        if (currentIsPlaying) {
-            requestAudioFocus();
-        }
         updateWakeLock(currentIsPlaying);
         fetchArtworkIfNeeded(artworkUrl);
         updateForeground();
@@ -467,7 +406,6 @@ public class MediaPlaybackService extends Service {
 
     private void stopPlaybackService() {
         isMediaActive = false;
-        abandonAudioFocus();
         updateWakeLock(false);
         stopForeground(true);
         stopSelf();
@@ -476,7 +414,6 @@ public class MediaPlaybackService extends Service {
     @Override
     public void onDestroy() {
         isMediaActive = false;
-        abandonAudioFocus();
         updateWakeLock(false);
         artworkExecutor.shutdownNow();
         if (mediaSession != null) {

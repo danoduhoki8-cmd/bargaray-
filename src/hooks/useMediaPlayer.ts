@@ -43,22 +43,34 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
       const audio = audioRef.current;
       if (!audio) return;
 
-      // Priority 1: Local offline blob stored in IndexedDB (works 100% offline + background!)
-      const hasBlob = storedBlobIds.has(track.id) || track.hasLocalBlob;
-      if (hasBlob) {
-        const record = await getMediaBlob(track.id);
-        if (record && record.blob) {
-          revokeObjectUrl();
-          const url = URL.createObjectURL(record.blob);
-          activeObjectUrlRef.current = url;
-          audio.src = url;
-          audio.load();
-          setPlaybackMode('audio');
-          if (autoPlay) {
-            audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
-          }
-          return;
+      // Priority 1: Always check local offline blob stored in IndexedDB first
+      // (works 100% offline + background even if storedBlobIds is still refreshing!)
+      const record = await getMediaBlob(track.id);
+      if (record && record.blob) {
+        revokeObjectUrl();
+        const fallbackMime =
+          record.mimeType ||
+          track.mimeType ||
+          (track.type === 'video' ? 'video/mp4' : 'audio/mpeg');
+        const playableBlob =
+          record.blob.type && record.blob.type.length > 0
+            ? record.blob
+            : new Blob([record.blob], { type: fallbackMime });
+        const url = URL.createObjectURL(playableBlob);
+        activeObjectUrlRef.current = url;
+        audio.src = url;
+        audio.load();
+        setPlaybackMode('audio');
+        if (autoPlay) {
+          audio
+            .play()
+            .then(() => setIsPlaying(true))
+            .catch(() => {
+              setIsPlaying(false);
+              setPlaybackNotice('ئەڤ فایلە نەهاتە لێدان. فایلا MP3 دووبارە زێدە بکە.');
+            });
         }
+        return;
       }
 
       // Priority 2: Direct HTTPS audio stream URL
@@ -106,7 +118,7 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
       setIsPlaying(false);
       setPlaybackNotice('فایلا ڤێ سترانێ ل سەر ئامیرەیێ دی هاتیە هەڵگرتن، دووبارە فایلا وێ لێرە زێدە بکە.');
     },
-    [isOnline, revokeObjectUrl, storedBlobIds]
+    [isOnline, revokeObjectUrl]
   );
 
   const playTrack = useCallback(
@@ -297,11 +309,18 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
       } else if (action === 'stop') {
         state.clearPlayer();
       } else if (action === 'play') {
-        if (!state.isPlaying) {
+        const audio = audioRef.current;
+        if (state.playbackMode === 'audio' && audio) {
+          audio.play().then(() => setIsPlaying(true)).catch(() => undefined);
+        } else if (!state.isPlaying) {
           state.togglePlay();
         }
       } else if (action === 'pause') {
-        if (state.isPlaying) {
+        const audio = audioRef.current;
+        if (state.playbackMode === 'audio' && audio) {
+          audio.pause();
+          setIsPlaying(false);
+        } else if (state.isPlaying) {
           state.togglePlay();
         }
       }

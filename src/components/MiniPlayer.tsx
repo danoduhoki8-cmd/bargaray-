@@ -83,11 +83,18 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
         }}
       />
 
-      {/* Keep YouTube iframe mounted in DOM while active so navigating tabs never stops audio! */}
-      {playbackMode === 'youtube-embed' && currentTrack.youtubeId && !expanded && (
-        <div className="pointer-events-none fixed bottom-36 left-3 z-30 h-20 w-36 overflow-hidden rounded-xl border border-white/15 bg-black shadow-2xl sm:left-5">
+      {/* Keep YouTube iframe mounted with stable src so toggling play/pause or expanding never reloads it */}
+      {playbackMode === 'youtube-embed' && currentTrack.youtubeId && (
+        <div
+          className={
+            expanded
+              ? 'pointer-events-none fixed -left-[9999px] h-1 w-1 opacity-0'
+              : 'pointer-events-none fixed bottom-36 left-3 z-30 h-20 w-36 overflow-hidden rounded-xl border border-white/15 bg-black shadow-2xl sm:left-5'
+          }
+        >
           <iframe
-            src={`https://www.youtube-nocookie.com/embed/${currentTrack.youtubeId}?autoplay=${isPlaying ? 1 : 0}&rel=0&playsinline=1`}
+            key={currentTrack.youtubeId}
+            src={`https://www.youtube-nocookie.com/embed/${currentTrack.youtubeId}?autoplay=1&rel=0&playsinline=1`}
             title={currentTrack.title}
             className="h-full w-full pointer-events-auto"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

@@ -430,59 +430,78 @@ function DengURengApp() {
 
   const handleAttachOfflineFile = async (item: MediaItem, file: File) => {
     const dur = await readMediaDuration(file);
-    await saveMediaBlob(item.id, file, file.name, file.type || 'application/octet-stream');
+    const mime = file.type || (item.type === 'video' ? 'video/mp4' : 'audio/mpeg');
+    await saveMediaBlob(item.id, file, file.name, mime);
     if (item.type === 'video') {
       const poster = await extractVideoPoster(file);
       if (poster) await saveThumbnailBlob(item.id, poster);
     }
     await refreshStoredBlobIds();
 
+    const nextItems = items.map((entry) =>
+      entry.id === item.id
+        ? {
+            ...entry,
+            fileName: file.name,
+            mimeType: mime,
+            hasLocalBlob: true,
+            durationSeconds: dur || entry.durationSeconds,
+            updatedAtMs: Date.now(),
+          }
+        : entry
+    );
+    setItems(nextItems);
+    saveLocalLibrary(user?.uid || 'guest', folders, nextItems);
+
     if (user) {
-      await updateMediaLocalBlobMetaRemote(
-        user.uid,
-        item.id,
-        file.name,
-        file.type || '',
-        dur || item.durationSeconds
-      );
-    } else {
-      setItems((prev) =>
-        prev.map((entry) =>
-          entry.id === item.id
-            ? {
-                ...entry,
-                fileName: file.name,
-                mimeType: file.type || '',
-                hasLocalBlob: true,
-                durationSeconds: dur || entry.durationSeconds,
-                updatedAtMs: Date.now(),
-              }
-            : entry
-        )
-      );
+      if (navigator.onLine) {
+        await updateMediaLocalBlobMetaRemote(
+          user.uid,
+          item.id,
+          file.name,
+          mime,
+          dur || item.durationSeconds
+        );
+      } else {
+        void updateMediaLocalBlobMetaRemote(
+          user.uid,
+          item.id,
+          file.name,
+          mime,
+          dur || item.durationSeconds
+        ).catch(() => undefined);
+      }
     }
 
     showToast('فایل هاتە گرێدان! نوکە د دەمێ بێ خەت ژی کار دکەت.');
   };
 
   const handleRenameFolder = async (folderId: string, newName: string) => {
+    const nextFolders = folders
+      .map((f) => (f.id === folderId ? { ...f, name: newName, updatedAtMs: Date.now() } : f))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ku'));
+    setFolders(nextFolders);
+    saveLocalLibrary(user?.uid || 'guest', nextFolders, items);
     if (user) {
-      await updateFolderNameRemote(user.uid, folderId, newName);
-    } else {
-      setFolders((prev) =>
-        prev
-          .map((f) => (f.id === folderId ? { ...f, name: newName, updatedAtMs: Date.now() } : f))
-          .sort((a, b) => a.name.localeCompare(b.name, 'ku'))
-      );
+      if (navigator.onLine) {
+        await updateFolderNameRemote(user.uid, folderId, newName);
+      } else {
+        void updateFolderNameRemote(user.uid, folderId, newName).catch(() => undefined);
+      }
     }
     showToast('ناڤێ فولدەری هاتە گوهورین.');
   };
 
   const handleDeleteFolder = async (folderId: string) => {
+    const nextFolders = folders.filter((f) => f.id !== folderId);
+    setFolders(nextFolders);
+    saveLocalLibrary(user?.uid || 'guest', nextFolders, items);
     if (user) {
-      await deleteFolderRemote(user.uid, folderId);
-    } else {
-      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+      if (navigator.onLine) {
+        await deleteFolderRemote(user.uid, folderId);
+      } else {
+        void deleteFolderRemote(user.uid, folderId).catch(() => undefined);
+      }
     }
     if (selectedFolderId === folderId) setSelectedFolderId(null);
     showToast('فولدەر هاتە ژێبرن.');
@@ -500,10 +519,16 @@ function DengURengApp() {
       setActiveVideoModal(null);
     }
 
+    const nextItems = items.filter((entry) => entry.id !== item.id);
+    setItems(nextItems);
+    saveLocalLibrary(user?.uid || 'guest', folders, nextItems);
+
     if (user) {
-      await deleteMediaItemRemote(user.uid, item.id);
-    } else {
-      setItems((prev) => prev.filter((entry) => entry.id !== item.id));
+      if (navigator.onLine) {
+        await deleteMediaItemRemote(user.uid, item.id);
+      } else {
+        void deleteMediaItemRemote(user.uid, item.id).catch(() => undefined);
+      }
     }
     showToast(item.type === 'audio' ? 'ستران هاتە ژێبرن.' : 'ڤیدیو هاتە ژێبرن.');
   };
