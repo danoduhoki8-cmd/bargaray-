@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   setPersistence,
   browserLocalPersistence,
+  signInWithCredential,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -90,8 +91,15 @@ export async function testConnection(): Promise<void> {
   }
 }
 
+export const firebaseOAuthClientId = firebaseConfig.oAuthClientId;
+
 export async function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider);
+}
+
+export async function signInWithGoogleIdToken(idToken: string) {
+  const credential = GoogleAuthProvider.credential(idToken);
+  return signInWithCredential(auth, credential);
 }
 
 export async function signOutAccount() {

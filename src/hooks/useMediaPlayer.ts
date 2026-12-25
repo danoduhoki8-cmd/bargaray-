@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MediaItem } from '../types';
 import { getMediaBlob } from '../lib/offlineDb';
 import { shuffleArray } from '../lib/youtube';
+import {
+  stopMediaNotification,
+  subscribeNativeMediaActions,
+  updateMediaNotification,
+} from '../lib/nativeBridge';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -208,6 +213,7 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
     setPlaybackNotice(null);
     setCurrentTime(0);
     setDuration(0);
+    void stopMediaNotification();
   }, [revokeObjectUrl]);
 
   // Attach persistent HTML5 <audio> element listeners
@@ -248,6 +254,63 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
     };
   }, [playNext, repeatMode, volume]);
 
+  // Keep refs to latest playback handlers so native Android notification actions never go stale
+  const actionsRef = useRef({
+    playTrack,
+    togglePlay,
+    playNext,
+    playPrevious,
+    clearPlayer,
+    isPlaying,
+    playbackMode,
+    currentTrack,
+  });
+  actionsRef.current = {
+    playTrack,
+    togglePlay,
+    playNext,
+    playPrevious,
+    clearPlayer,
+    isPlaying,
+    playbackMode,
+    currentTrack,
+  };
+
+  useEffect(() => {
+    return subscribeNativeMediaActions((action) => {
+      const state = actionsRef.current;
+      if (!state.currentTrack) return;
+      if (action === 'next') {
+        state.playNext();
+      } else if (action === 'previous') {
+        state.playPrevious();
+      } else if (action === 'stop') {
+        state.clearPlayer();
+      } else if (action === 'play') {
+        if (!state.isPlaying) {
+          state.togglePlay();
+        }
+      } else if (action === 'pause') {
+        if (state.isPlaying) {
+          state.togglePlay();
+        }
+      }
+    });
+  }, []);
+
+  // Push track metadata & playing state to Android foreground notification service
+  useEffect(() => {
+    if (!currentTrack) {
+      void stopMediaNotification();
+      return;
+    }
+    void updateMediaNotification({
+      title: currentTrack.title,
+      artist: currentTrack.artist || 'BARGARAY',
+      isPlaying,
+    });
+  }, [currentTrack, isPlaying]);
+
   // Browser Media Session API for background & lock-screen playback controls
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
@@ -255,15 +318,20 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.artist,
-        album: 'دەنگ و ڕەنگ',
+        album: 'BARGARAY',
         artwork: currentTrack.thumbnailUrl
           ? [{ src: currentTrack.thumbnailUrl, sizes: '480x360', type: 'image/jpeg' }]
           : [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
       });
-      navigator.mediaSession.setActionHandler('play', () => togglePlay());
-      navigator.mediaSession.setActionHandler('pause', () => togglePlay());
-      navigator.mediaSession.setActionHandler('previoustrack', () => playPrevious());
-      navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (!actionsRef.current.isPlaying) actionsRef.current.togglePlay();
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (actionsRef.current.isPlaying) actionsRef.current.togglePlay();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', () => actionsRef.current.playPrevious());
+      navigator.mediaSession.setActionHandler('nexttrack', () => actionsRef.current.playNext());
       navigator.mediaSession.setActionHandler('seekto', (details) => {
         if (typeof details.seekTime === 'number') {
           seek(details.seekTime);
@@ -272,7 +340,7 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
     } catch {
       // Some older webviews do not support all mediaSession actions
     }
-  }, [currentTrack, playNext, playPrevious, seek, togglePlay]);
+  }, [currentTrack, isPlaying, seek]);
 
   useEffect(() => {
     return () => {

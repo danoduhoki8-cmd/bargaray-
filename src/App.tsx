@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  Copy,
   Home,
   LogIn,
   LogOut,
   Music,
   Video,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   auth,
+  firebaseOAuthClientId,
   signInWithGoogle,
+  signInWithGoogleIdToken,
   signOutAccount,
 } from './lib/firebase';
 import {
@@ -41,6 +45,7 @@ import {
   readMediaDuration,
 } from './lib/youtube';
 import { isNativePlatform } from './lib/youtubeClient';
+import { nativeGoogleSignIn, nativeGoogleSignOut } from './lib/nativeBridge';
 import {
   type AppTab,
   type ArtistFolder,
@@ -88,6 +93,11 @@ function DengURengApp() {
   const [ytBrowserOpen, setYtBrowserOpen] = useState(false);
   const [ytBrowserQuery, setYtBrowserQuery] = useState('سترانێن کوردی بادینی');
   const [toast, setToast] = useState<string | null>(null);
+  const [googleSetupInfo, setGoogleSetupInfo] = useState<{
+    packageName: string;
+    sha1: string;
+    statusCode?: string | number;
+  } | null>(null);
 
   const syncedGuestUidRef = useRef<string | null>(null);
 
@@ -212,12 +222,32 @@ function DengURengApp() {
   );
 
   const handleSignIn = async () => {
-    if (isNativePlatform()) {
-      showToast('دناڤ APK دا چوونا ژوور ب گوگڵ کار ناکەت. هەمی تشتێن تە ل سەر موبایلا تە پاراستینە.');
-      return;
-    }
     setAuthBusy(true);
     try {
+      if (isNativePlatform()) {
+        const res = await nativeGoogleSignIn(firebaseOAuthClientId);
+        if (res.ok && res.idToken) {
+          await signInWithGoogleIdToken(res.idToken);
+          showToast('چوونە ژوور ب گوگڵ سەرکەفتی بوو.');
+          return;
+        }
+        // User canceled picker (status 12501)
+        if (String(res.statusCode) === '12501') {
+          return;
+        }
+        // DEVELOPER_ERROR (10) or NO_ID_TOKEN means SHA-1 needs to be added in Firebase Console
+        if (String(res.statusCode) === '10' || String(res.statusCode) === 'NO_ID_TOKEN') {
+          setGoogleSetupInfo({
+            packageName: res.packageName || 'com.bargaray.app',
+            sha1: res.sha1 || '',
+            statusCode: res.statusCode,
+          });
+          return;
+        }
+        showToast('چوونە ژوور ب گوگڵ سەرکەفتی نەبوو، دوبارە هەوڵ بدە.');
+        return;
+      }
+
       await signInWithGoogle();
       showToast('چوونە ژوور ب گوگڵ سەرکەفتی بوو.');
     } catch (err) {
@@ -238,6 +268,9 @@ function DengURengApp() {
     setShowAccountMenu(false);
     setAuthBusy(true);
     try {
+      if (isNativePlatform()) {
+        await nativeGoogleSignOut(firebaseOAuthClientId);
+      }
       await signOutAccount();
       setSelectedFolderId(null);
       showToast('هاتیە دەرکەفتن. هەمی تشتێن تە د ئیمێلێ تە دا پاراستینە.');
@@ -693,6 +726,86 @@ function DengURengApp() {
         isOnline={isOnline}
         onClose={() => setActiveVideoModal(null)}
       />
+
+      {/* Native Google Sign-In SHA-1 Setup Modal */}
+      {googleSetupInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          dir="rtl"
+          onClick={() => setGoogleSetupInfo(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#E5A93C]/30 bg-[#12161D] p-5 text-[#F4F2EE] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-[#F4C364]">
+                گرێدانا چوونا ژوور ب گوگڵ
+              </h2>
+              <button
+                type="button"
+                onClick={() => setGoogleSetupInfo(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#9BA3B0] hover:bg-white/10 hover:text-white"
+                aria-label="گرتن"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="mb-4 text-xs leading-relaxed text-[#C7CCD6]">
+              دا چوونا ژوور ب گوگڵ دناڤ APK دا کار بکەت، ڤی ئەپی د <strong>Firebase Console</strong> دا (بەشێ Android) زێدە بکە و ئەڤ زانیارییانە بکاربینە:
+            </p>
+
+            <div className="space-y-3 text-left" dir="ltr">
+              <div className="rounded-xl border border-white/10 bg-[#0A0D12] p-3">
+                <div className="mb-1 text-[11px] font-medium text-[#8C95A4]">Package name</div>
+                <div className="flex items-center justify-between gap-2">
+                  <code className="truncate text-xs text-[#F4F2EE]">{googleSetupInfo.packageName}</code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(googleSetupInfo.packageName).catch(() => undefined);
+                      showToast('هاتە کۆپیکرن.');
+                    }}
+                    className="shrink-0 rounded-lg bg-white/10 p-1.5 text-[#F4C364] hover:bg-white/20"
+                    aria-label="Copy package name"
+                  >
+                    <Copy size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {googleSetupInfo.sha1 && (
+                <div className="rounded-xl border border-white/10 bg-[#0A0D12] p-3">
+                  <div className="mb-1 text-[11px] font-medium text-[#8C95A4]">SHA-1 fingerprint</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="break-all text-[11px] text-[#F4F2EE]">{googleSetupInfo.sha1}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(googleSetupInfo.sha1).catch(() => undefined);
+                        showToast('SHA-1 هاتە کۆپیکرن.');
+                      }}
+                      className="shrink-0 rounded-lg bg-white/10 p-1.5 text-[#F4C364] hover:bg-white/20"
+                      aria-label="Copy SHA-1"
+                    >
+                      <Copy size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setGoogleSetupInfo(null)}
+              className="mt-5 w-full rounded-xl bg-[#E5A93C] py-2.5 text-sm font-bold text-[#080A0D] hover:bg-[#F0BA52]"
+            >
+              تێگەهشتم
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Subtle Toast Notification */}
       {toast && (

@@ -63,53 +63,12 @@ jobs:
             npx cap add android
           fi
 
-      - name: Configure Android safe area and dark system bars
+      - name: Install native Android plugins and background audio service
         run: |
           MAIN_DIR="android/app/src/main/java/com/bargaray/app"
           mkdir -p "$MAIN_DIR"
-          cat > "$MAIN_DIR/MainActivity.java" <<'EOF'
-          package com.bargaray.app;
-
-          import android.graphics.Color;
-          import android.os.Bundle;
-          import android.view.View;
-          import android.view.Window;
-          import androidx.core.graphics.Insets;
-          import androidx.core.view.ViewCompat;
-          import androidx.core.view.WindowCompat;
-          import androidx.core.view.WindowInsetsCompat;
-          import androidx.core.view.WindowInsetsControllerCompat;
-          import com.getcapacitor.BridgeActivity;
-
-          public class MainActivity extends BridgeActivity {
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  Window window = getWindow();
-                  window.setStatusBarColor(Color.parseColor("#080A0D"));
-                  window.setNavigationBarColor(Color.parseColor("#080A0D"));
-                  WindowInsetsControllerCompat controller =
-                      WindowCompat.getInsetsController(window, window.getDecorView());
-                  if (controller != null) {
-                      controller.setAppearanceLightStatusBars(false);
-                      controller.setAppearanceLightNavigationBars(false);
-                  }
-                  View content = findViewById(android.R.id.content);
-                  if (content != null) {
-                      content.setBackgroundColor(Color.parseColor("#080A0D"));
-                      ViewCompat.setOnApplyWindowInsetsListener(content, (v, windowInsets) -> {
-                          Insets bars = windowInsets.getInsets(
-                              WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                          );
-                          v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                          return WindowInsetsCompat.CONSUMED;
-                      });
-                      ViewCompat.requestApplyInsets(content);
-                  }
-              }
-          }
-          EOF
-
+          cp native/android/*.java "$MAIN_DIR/"
+          python3 native/android/patch_android.py
 
       - name: Apply BARGARAY launcher icons
         run: |
@@ -136,12 +95,28 @@ jobs:
       - name: Sync web assets to Android
         run: npx cap sync android
 
+      - name: Restore persistent debug keystore if provided
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            echo "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Restored persistent debug.keystore from secret."
+          fi
+
       - name: Build debug APK
         working-directory: android
         run: |
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      - name: Print APK SHA-1 fingerprint (for Firebase Google Sign-In)
+        run: |
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          fi
 
       - name: Prepare BARGARAY.apk
         run: cp android/app/build/outputs/apk/debug/app-debug.apk BARGARAY.apk
@@ -153,3 +128,4 @@ jobs:
           path: BARGARAY.apk
           if-no-files-found: error
           retention-days: 30
+
