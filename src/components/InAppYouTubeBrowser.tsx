@@ -707,10 +707,10 @@ export const InAppYouTubeBrowser: React.FC<InAppYouTubeBrowserProps> = ({
                   </button>
                 </div>
 
-                <p className="flex items-center gap-1.5 text-[11px] leading-relaxed text-[#9BA3B0]">
-                  <Paperclip size={12} className="shrink-0 text-[#E5A93C]" />
+                <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-[#9BA3B0]">
+                  <Paperclip size={12} className="mt-0.5 shrink-0 text-[#E5A93C]" />
                   <span>
-                    پشتی هەڵگرتنێ دشێی فایلا MP3 / MP4 ژ ئامیرێ خو پێڤە گرێبدەی بو لێدانا ١٠٠٪ بێ خەت.
+                    یوتوب تەنێ ب خەت و دناڤ ئەپی دا کار دکەت. بۆ لێدانا د پشت شاشێ دا و بێ خەت، فایلا <strong>MP3 / MP4</strong> یان لینکێ ڕاستەوخۆ یێ MP3 زێدە بکە.
                   </span>
                 </p>
 

@@ -44,7 +44,7 @@ import {
   normalizeFolderKey,
   readMediaDuration,
 } from './lib/youtube';
-import { isNativePlatform } from './lib/youtubeClient';
+import { downloadDirectMediaBlob, isNativePlatform } from './lib/youtubeClient';
 import { nativeGoogleSignIn, nativeGoogleSignOut } from './lib/nativeBridge';
 import {
   type AppTab,
@@ -334,19 +334,17 @@ function DengURengApp() {
       }
       await refreshStoredBlobIds();
     } else if (payload.sourceType === 'direct' && payload.sourceUrl && isOnline) {
-      // Best-effort offline blob caching for direct CORS-enabled MP3/MP4 URLs
+      // Download real MP3/MP4 file into IndexedDB for 100% offline & lock-screen playback
       try {
-        const res = await fetch(payload.sourceUrl);
-        if (res.ok) {
-          const blob = await res.blob();
-          if (blob.size > 0 && blob.size <= 80 * 1024 * 1024) {
-            const derivedName = payload.title + (payload.type === 'video' ? '.mp4' : '.mp3');
-            await saveMediaBlob(itemId, blob, derivedName, blob.type || (payload.type === 'video' ? 'video/mp4' : 'audio/mpeg'));
-            hasLocalBlob = true;
-            fileName = derivedName;
-            mimeType = blob.type || '';
-            await refreshStoredBlobIds();
-          }
+        const fallbackMime = payload.type === 'video' ? 'video/mp4' : 'audio/mpeg';
+        const blob = await downloadDirectMediaBlob(payload.sourceUrl, fallbackMime);
+        if (blob) {
+          const derivedName = payload.title + (payload.type === 'video' ? '.mp4' : '.mp3');
+          await saveMediaBlob(itemId, blob, derivedName, blob.type || fallbackMime);
+          hasLocalBlob = true;
+          fileName = derivedName;
+          mimeType = blob.type || fallbackMime;
+          await refreshStoredBlobIds();
         }
       } catch {
         // Direct link still saves for online playback

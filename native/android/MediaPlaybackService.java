@@ -9,12 +9,22 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MediaPlaybackService extends Service {
     public static final String CHANNEL_ID = "bargaray_media_playback";
@@ -31,6 +41,9 @@ public class MediaPlaybackService extends Service {
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_ARTIST = "artist";
     public static final String EXTRA_IS_PLAYING = "isPlaying";
+    public static final String EXTRA_ARTWORK_URL = "artworkUrl";
+    public static final String EXTRA_POSITION_MS = "positionMs";
+    public static final String EXTRA_DURATION_MS = "durationMs";
 
     public interface ActionListener {
         void onMediaAction(String action);
@@ -41,17 +54,46 @@ public class MediaPlaybackService extends Service {
 
     private MediaSession mediaSession;
     private PowerManager.WakeLock wakeLock;
-    private Bitmap largeIcon;
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
+
+    private Bitmap fallbackArt;
+    private Bitmap currentArtwork;
+    private String loadedArtworkUrl = "";
+    private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private String currentTitle = "BARGARAY";
     private String currentArtist = "";
     private boolean currentIsPlaying = false;
+    private long currentPositionMs = 0L;
+    private long currentDurationMs = 0L;
+
+    private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            currentIsPlaying = false;
+            dispatchAction("pause");
+            updateWakeLock(false);
+            updateForeground();
+        }
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
-        largeIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+
+        // Load real PNG drawable so lock-screen art is never null (adaptive XML mipmap returns null)
+        int artResId = getResources().getIdentifier("bargaray_art", "drawable", getPackageName());
+        if (artResId != 0) {
+            fallbackArt = BitmapFactory.decodeResource(getResources(), artResId);
+        }
+        if (fallbackArt == null) {
+            fallbackArt = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+        }
+        currentArtwork = fallbackArt;
 
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null) {
@@ -97,6 +139,96 @@ public class MediaPlaybackService extends Service {
         }
     }
 
+    private void requestAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (focusRequest == null) {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build();
+                    focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(attrs)
+                        .setOnAudioFocusChangeListener(focusChangeListener)
+                        .build();
+                }
+                audioManager.requestAudioFocus(focusRequest);
+            } else {
+                audioManager.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                );
+            }
+        } catch (Exception ignored) {
+            // Ignore audio focus restrictions
+        }
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+            } else {
+                audioManager.abandonAudioFocus(focusChangeListener);
+            }
+        } catch (Exception ignored) {
+            // Ignore
+        }
+    }
+
+    private void fetchArtworkIfNeeded(String artworkUrl) {
+        if (artworkUrl == null || artworkUrl.trim().isEmpty()) {
+            loadedArtworkUrl = "";
+            currentArtwork = fallbackArt;
+            return;
+        }
+        String trimmed = artworkUrl.trim();
+        if (trimmed.equals(loadedArtworkUrl)) {
+            return;
+        }
+        if (!trimmed.startsWith("https://")) {
+            return;
+        }
+        loadedArtworkUrl = trimmed;
+        currentArtwork = fallbackArt;
+
+        artworkExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            InputStream stream = null;
+            try {
+                URL url = new URL(trimmed);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                conn.setDoInput(true);
+                conn.connect();
+                if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                    stream = conn.getInputStream();
+                    Bitmap decoded = BitmapFactory.decodeStream(stream);
+                    if (decoded != null && trimmed.equals(loadedArtworkUrl)) {
+                        mainHandler.post(() -> {
+                            currentArtwork = decoded;
+                            if (isMediaActive) {
+                                updateForeground();
+                            }
+                        });
+                    }
+                }
+            } catch (Exception ignored) {
+                // Keep fallback artwork
+            } finally {
+                try {
+                    if (stream != null) stream.close();
+                } catch (Exception ignored) {
+                }
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
@@ -118,18 +250,25 @@ public class MediaPlaybackService extends Service {
         }
         if (ACTION_PLAY.equals(action)) {
             currentIsPlaying = true;
+            requestAudioFocus();
+            updateWakeLock(true);
             dispatchAction("play");
             updateForeground();
             return START_STICKY;
         }
         if (ACTION_PAUSE.equals(action)) {
             currentIsPlaying = false;
+            updateWakeLock(false);
             dispatchAction("pause");
             updateForeground();
             return START_STICKY;
         }
         if (ACTION_TOGGLE.equals(action)) {
             currentIsPlaying = !currentIsPlaying;
+            if (currentIsPlaying) {
+                requestAudioFocus();
+            }
+            updateWakeLock(currentIsPlaying);
             dispatchAction(currentIsPlaying ? "play" : "pause");
             updateForeground();
             return START_STICKY;
@@ -137,16 +276,27 @@ public class MediaPlaybackService extends Service {
 
         String title = intent.getStringExtra(EXTRA_TITLE);
         String artist = intent.getStringExtra(EXTRA_ARTIST);
+        String artworkUrl = intent.getStringExtra(EXTRA_ARTWORK_URL);
         if (title != null && !title.isEmpty()) {
             currentTitle = title;
         }
         if (artist != null) {
             currentArtist = artist;
         }
+        if (intent.hasExtra(EXTRA_POSITION_MS)) {
+            currentPositionMs = Math.max(0L, intent.getLongExtra(EXTRA_POSITION_MS, 0L));
+        }
+        if (intent.hasExtra(EXTRA_DURATION_MS)) {
+            currentDurationMs = Math.max(0L, intent.getLongExtra(EXTRA_DURATION_MS, 0L));
+        }
         currentIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, currentIsPlaying);
         isMediaActive = true;
 
+        if (currentIsPlaying) {
+            requestAudioFocus();
+        }
         updateWakeLock(currentIsPlaying);
+        fetchArtworkIfNeeded(artworkUrl);
         updateForeground();
         return START_STICKY;
     }
@@ -192,8 +342,12 @@ public class MediaPlaybackService extends Service {
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist.isEmpty() ? "BARGARAY" : currentArtist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, "BARGARAY");
-        if (largeIcon != null) {
-            meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, largeIcon);
+        if (currentDurationMs > 0L) {
+            meta.putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs);
+        }
+        Bitmap art = currentArtwork != null ? currentArtwork : fallbackArt;
+        if (art != null) {
+            meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
         }
         mediaSession.setMetadata(meta.build());
 
@@ -204,9 +358,10 @@ public class MediaPlaybackService extends Service {
             | PlaybackState.ACTION_SKIP_TO_PREVIOUS
             | PlaybackState.ACTION_STOP;
         int state = currentIsPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+        long pos = currentDurationMs > 0L ? currentPositionMs : PlaybackState.PLAYBACK_POSITION_UNKNOWN;
         PlaybackState playbackState = new PlaybackState.Builder()
             .setActions(actions)
-            .setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, currentIsPlaying ? 1.0f : 0.0f)
+            .setState(state, pos, currentIsPlaying ? 1.0f : 0.0f)
             .build();
         mediaSession.setPlaybackState(playbackState);
     }
@@ -274,7 +429,7 @@ public class MediaPlaybackService extends Service {
             .setContentTitle(currentTitle)
             .setContentText(currentArtist.isEmpty() ? "BARGARAY" : currentArtist)
             .setSubText("BARGARAY")
-            .setSmallIcon(playPauseIcon)
+            .setSmallIcon(android.R.drawable.stat_sys_headset)
             .setContentIntent(contentIntent)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(currentIsPlaying)
@@ -285,8 +440,9 @@ public class MediaPlaybackService extends Service {
             .addAction(nextAction)
             .addAction(stopAction);
 
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon);
+        Bitmap art = currentArtwork != null ? currentArtwork : fallbackArt;
+        if (art != null) {
+            builder.setLargeIcon(art);
         }
 
         return builder.build();
@@ -311,6 +467,7 @@ public class MediaPlaybackService extends Service {
 
     private void stopPlaybackService() {
         isMediaActive = false;
+        abandonAudioFocus();
         updateWakeLock(false);
         stopForeground(true);
         stopSelf();
@@ -319,7 +476,9 @@ public class MediaPlaybackService extends Service {
     @Override
     public void onDestroy() {
         isMediaActive = false;
+        abandonAudioFocus();
         updateWakeLock(false);
+        artworkExecutor.shutdownNow();
         if (mediaSession != null) {
             mediaSession.setActive(false);
             mediaSession.release();

@@ -136,6 +136,17 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
 
           {/* Compact Thumb Controls */}
           <div className="flex shrink-0 items-center gap-1.5">
+            {playbackMode === 'youtube-embed' && !isOfflineReady && (
+              <button
+                type="button"
+                onClick={() => attachInputRef.current?.click()}
+                className="flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/12 px-2.5 text-[11px] font-semibold text-[#F4C364] hover:bg-[#E5A93C]/22"
+                title="گرێدانا فایلا MP3 بۆ بێ خەت و پشت شاشێ"
+              >
+                <Paperclip size={13} />
+                <span>MP3</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onPrevious}

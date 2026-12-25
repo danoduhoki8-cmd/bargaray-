@@ -389,3 +389,49 @@ export async function fetchThumbnailBlobForCache(youtubeId: string): Promise<Blo
     return null;
   }
 }
+
+export async function downloadDirectMediaBlob(
+  url: string,
+  fallbackMime: string
+): Promise<Blob | null> {
+  const MAX_BYTES = 80 * 1024 * 1024;
+  if (!/^https?:\/\//i.test(url)) return null;
+
+  if (isNativePlatform()) {
+    const capHttp = getCapacitorHttp();
+    if (capHttp) {
+      try {
+        const res = await capHttp.request({
+          url,
+          method: 'GET',
+          responseType: 'blob',
+          connectTimeout: 15000,
+          readTimeout: 60000,
+        });
+        if (res.status >= 200 && res.status < 300 && typeof res.data === 'string' && res.data.length > 0) {
+          const ctHeader =
+            res.headers?.['content-type'] ||
+            res.headers?.['Content-Type'] ||
+            fallbackMime;
+          const mime = ctHeader.split(';')[0].trim() || fallbackMime;
+          const dataUrl = `data:${mime};base64,${res.data}`;
+          const converted = await fetch(dataUrl);
+          const blob = await converted.blob();
+          return blob.size > 0 && blob.size <= MAX_BYTES ? blob : null;
+        }
+      } catch {
+        // Fallback to standard fetch below
+      }
+    }
+  }
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return blob.size > 0 && blob.size <= MAX_BYTES ? blob : null;
+  } catch {
+    return null;
+  }
+}
+

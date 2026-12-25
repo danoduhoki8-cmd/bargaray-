@@ -51,7 +51,10 @@ public class MediaControlsPlugin extends Plugin {
     public void updateState(PluginCall call) {
         String title = call.getString("title", "BARGARAY");
         String artist = call.getString("artist", "");
+        String artworkUrl = call.getString("artworkUrl", "");
         boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+        long positionMs = call.getDouble("positionMs", 0.0).longValue();
+        long durationMs = call.getDouble("durationMs", 0.0).longValue();
 
         if (isPlaying) {
             ensureNotificationPermission();
@@ -61,6 +64,9 @@ public class MediaControlsPlugin extends Plugin {
         intent.setAction(MediaPlaybackService.ACTION_UPDATE);
         intent.putExtra(MediaPlaybackService.EXTRA_TITLE, title);
         intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, artist);
+        intent.putExtra(MediaPlaybackService.EXTRA_ARTWORK_URL, artworkUrl);
+        intent.putExtra(MediaPlaybackService.EXTRA_POSITION_MS, positionMs);
+        intent.putExtra(MediaPlaybackService.EXTRA_DURATION_MS, durationMs);
         intent.putExtra(MediaPlaybackService.EXTRA_IS_PLAYING, isPlaying);
 
         try {

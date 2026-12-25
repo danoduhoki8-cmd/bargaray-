@@ -19,6 +19,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeGoogleAuthPlugin.class);
         super.onCreate(savedInstanceState);
 
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+        }
+
         Window window = getWindow();
         window.setStatusBarColor(Color.parseColor("#080A0D"));
         window.setNavigationBarColor(Color.parseColor("#080A0D"));

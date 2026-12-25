@@ -179,8 +179,18 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
       const clamped = Math.max(0, Math.min(timeSec, audio.duration || duration || 0));
       audio.currentTime = clamped;
       setCurrentTime(clamped);
+      if (currentTrack) {
+        void updateMediaNotification({
+          title: currentTrack.title,
+          artist: currentTrack.artist || 'BARGARAY',
+          artworkUrl: currentTrack.thumbnailUrl || '',
+          positionMs: Math.round(clamped * 1000),
+          durationMs: Math.round((audio.duration || duration || 0) * 1000),
+          isPlaying: !audio.paused,
+        });
+      }
     },
-    [duration, playbackMode]
+    [currentTrack, duration, playbackMode]
   );
 
   const updateVolume = useCallback((val: number) => {
@@ -298,7 +308,7 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
     });
   }, []);
 
-  // Push track metadata & playing state to Android foreground notification service
+  // Push track metadata, artwork, duration & playing state to Android foreground notification service
   const hadTrackRef = useRef(false);
   useEffect(() => {
     if (!currentTrack) {
@@ -309,12 +319,17 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
       return;
     }
     hadTrackRef.current = true;
+    const audioPosSec = audioRef.current?.currentTime ?? currentTime;
+    const totalSec = duration || currentTrack.durationSeconds || 0;
     void updateMediaNotification({
       title: currentTrack.title,
       artist: currentTrack.artist || 'BARGARAY',
+      artworkUrl: currentTrack.thumbnailUrl || '',
+      positionMs: Math.round(Math.max(0, audioPosSec) * 1000),
+      durationMs: Math.round(Math.max(0, totalSec) * 1000),
       isPlaying,
     });
-  }, [currentTrack, isPlaying]);
+  }, [currentTrack, duration, isPlaying]);
 
   // Browser Media Session API for background & lock-screen playback controls
   useEffect(() => {
@@ -329,6 +344,17 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
           : [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      if (
+        playbackMode === 'audio' &&
+        typeof navigator.mediaSession.setPositionState === 'function' &&
+        duration > 0
+      ) {
+        navigator.mediaSession.setPositionState({
+          duration,
+          playbackRate: 1,
+          position: Math.min(duration, Math.max(0, currentTime)),
+        });
+      }
       navigator.mediaSession.setActionHandler('play', () => {
         if (!actionsRef.current.isPlaying) actionsRef.current.togglePlay();
       });
@@ -345,7 +371,7 @@ export function useMediaPlayer(storedBlobIds: Set<string>, isOnline: boolean) {
     } catch {
       // Some older webviews do not support all mediaSession actions
     }
-  }, [currentTrack, isPlaying, seek]);
+  }, [currentTrack, currentTime, duration, isPlaying, playbackMode, seek]);
 
   useEffect(() => {
     return () => {

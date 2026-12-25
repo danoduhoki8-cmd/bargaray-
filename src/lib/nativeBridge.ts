@@ -18,7 +18,14 @@ interface ListenerHandle {
 }
 
 interface MediaControlsPluginInterface {
-  updateState?: (opts: { title: string; artist: string; isPlaying: boolean }) => unknown;
+  updateState?: (opts: {
+    title: string;
+    artist: string;
+    isPlaying: boolean;
+    artworkUrl?: string;
+    positionMs?: number;
+    durationMs?: number;
+  }) => unknown;
   stop?: () => unknown;
   addListener?: (
     eventName: 'mediaAction',
@@ -63,6 +70,9 @@ export async function updateMediaNotification(opts: {
   title: string;
   artist: string;
   isPlaying: boolean;
+  artworkUrl?: string;
+  positionMs?: number;
+  durationMs?: number;
 }): Promise<void> {
   const plugin = getMediaControls();
   if (!plugin || typeof plugin.updateState !== 'function') return;

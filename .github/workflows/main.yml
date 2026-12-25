@@ -90,6 +90,8 @@ jobs:
             done
             mkdir -p "$RES/values"
             printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<resources>' '    <color name="ic_launcher_background">#080A0D</color>' '</resources>' > "$RES/values/ic_launcher_background.xml"
+            mkdir -p "$RES/drawable"
+            cp "$SRC" "$RES/drawable/bargaray_art.png"
           fi
 
       - name: Sync web assets to Android
