@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
-  Paperclip,
   Pause,
   Play,
   Repeat,
@@ -58,12 +57,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
   onVolumeChange,
   onCycleRepeat,
   onToggleShuffle,
-  onAttachOfflineFile,
   onClose,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [ytPreviewCollapsed, setYtPreviewCollapsed] = useState(false);
-  const attachInputRef = useRef<HTMLInputElement | null>(null);
   const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastYtIdRef = useRef<string | null>(null);
 
@@ -107,20 +104,6 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
 
   return (
     <>
-      <input
-        ref={attachInputRef}
-        type="file"
-        accept="audio/*"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file && currentTrack) {
-            void onAttachOfflineFile(currentTrack, file);
-          }
-          e.target.value = '';
-        }}
-      />
-
       {/* Single mounted YouTube iframe (never duplicated!) so audio never echoes or reloads */}
       {playbackMode === 'youtube-embed' && currentTrack.youtubeId && (
         <div
@@ -215,17 +198,6 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
                 title="نیشاندانا یوتوبی"
               >
                 <ChevronUp size={16} />
-              </button>
-            )}
-            {playbackMode === 'youtube-embed' && !isOfflineReady && (
-              <button
-                type="button"
-                onClick={() => attachInputRef.current?.click()}
-                className="flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/12 px-2.5 text-[11px] font-semibold text-[#F4C364] hover:bg-[#E5A93C]/22"
-                title="گرێدانا فایلا MP3 بۆ بێ خەت و پشت شاشێ"
-              >
-                <Paperclip size={13} />
-                <span>MP3</span>
               </button>
             )}
             <button
@@ -328,26 +300,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({
               {playbackNotice && (
                 <div className="mt-4 w-full rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-xs leading-relaxed text-[#F0BA52]">
                   <p>{playbackNotice}</p>
-                  <button
-                    type="button"
-                    onClick={() => attachInputRef.current?.click()}
-                    className="mt-2 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#E5A93C] px-4 text-xs font-bold text-[#0C0E12]"
-                  >
-                    <Paperclip size={14} />
-                    <span>فایلا MP3 ژ ئامیرەی گرێبدە</span>
-                  </button>
                 </div>
-              )}
-
-              {!isOfflineReady && !playbackNotice && (
-                <button
-                  type="button"
-                  onClick={() => attachInputRef.current?.click()}
-                  className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/12 bg-white/6 px-4 text-xs font-medium text-[#C7CCD6] hover:bg-white/10 hover:text-[#F4F2EE]"
-                >
-                  <Paperclip size={14} />
-                  <span>فایلا MP3 گرێبدە بو گوهداریا بێ خەت</span>
-                </button>
               )}
             </div>
 

@@ -414,7 +414,11 @@ function DengURengApp() {
     }
 
     if (payload.type === 'audio') {
-      showToast(`ستران د ناڤ فولدەرێ «${payload.folderName}» دا هاتە هەڵگرتن.`);
+      showToast(
+        hasLocalBlob
+          ? `ستران وەک MP3 د «${payload.folderName}» دا هاتە دانلودکرن (ئوفلاین).`
+          : `لینکێ سترانێ د فولدەرێ «${payload.folderName}» دا هاتە هەڵگرتن.`
+      );
       if (autoNavigate) {
         setActiveTab('songs');
         setSongsViewMode('folders');

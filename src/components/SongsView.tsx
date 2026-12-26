@@ -1,11 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Folder,
   FolderPen,
   LayoutGrid,
   ListMusic,
-  Paperclip,
   Play,
   Plus,
   Search,
@@ -53,7 +52,6 @@ export const SongsView: React.FC<SongsViewProps> = ({
   onPlaySong,
   onTogglePlay,
   onOpenDashboard,
-  onAttachOfflineFile,
   onRenameFolder,
   onDeleteFolder,
   onDeleteSong,
@@ -62,8 +60,6 @@ export const SongsView: React.FC<SongsViewProps> = ({
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [editingFolderName, setEditingFolderName] = useState('');
-  const attachInputRef = useRef<HTMLInputElement | null>(null);
-  const pendingAttachItemRef = useRef<MediaItem | null>(null);
 
   const activeFolder = useMemo(
     () => folders.find((f) => f.id === selectedFolderId) || null,
@@ -191,20 +187,6 @@ export const SongsView: React.FC<SongsViewProps> = ({
 
         {/* Actions */}
         <div className="flex shrink-0 items-center gap-1">
-          {!isOffline && (
-            <button
-              type="button"
-              onClick={() => {
-                pendingAttachItemRef.current = song;
-                attachInputRef.current?.click();
-              }}
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-[#9BA3B0] transition-colors hover:bg-[#E5A93C]/15 hover:text-[#E5A93C]"
-              title="فایلا MP3 یا ئوفلاین پێڤە گرێبدە"
-              aria-label="گرێدانا فایلا ئوفلاین"
-            >
-              <Paperclip size={17} />
-            </button>
-          )}
           <button
             type="button"
             onClick={() => onDeleteSong(song)}
@@ -221,23 +203,6 @@ export const SongsView: React.FC<SongsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Hidden input for attaching offline audio file to an existing YouTube song */}
-      <input
-        ref={attachInputRef}
-        type="file"
-        accept="audio/*"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          const targetItem = pendingAttachItemRef.current;
-          if (file && targetItem) {
-            void onAttachOfflineFile(targetItem, file);
-          }
-          pendingAttachItemRef.current = null;
-          e.target.value = '';
-        }}
-      />
-
       {/* Songs Header with EXACT requested Separated (Folders) vs Mixed Toggle */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>

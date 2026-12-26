@@ -99,7 +99,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="yt-btn inline-flex min-h-[52px] items-center gap-2.5 whitespace-nowrap rounded-2xl px-6 py-3 text-sm font-bold text-white transition-transform duration-150 active:scale-[0.97]"
             >
               <Youtube size={22} />
-              <span>ڤەکرنا یوتوبی (د ناڤ ئەپی دا)</span>
+              <span>دانلودا MP3 و یوتوب</span>
             </button>
 
             <button
@@ -133,10 +133,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#E8AE42]/30 to-transparent" />
           <div className="mb-3.5 px-1">
             <h2 className="font-display text-sm font-bold text-[#F6F4EF] sm:text-base">
-              ل یوتوبی بگەڕێ یان لینک دابنێ
+              ل سترانێن MP3 یان یوتوبی بگەڕێ
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#9BA3B0]">
-              ویبسایتێ یوتوبی د ناڤ ئەپی دا ڤەدبیت و دەمێ دچییە ڤیدیو دا ئێکسەر ژ تە دپرسیت وەک ستران یان ڤیدیو
+              لێرە دشێی سترانێن MP3 یێن ئوفلاین ب ئێک کلیک دانلود بکەی کو بێ خەت و پشت شاشێ کار بکەن، یان لینکێ یوتوبی هەڵبگری.
             </p>
           </div>
           <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -166,7 +166,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 type="submit"
                 className="yt-btn min-h-[50px] flex-1 whitespace-nowrap rounded-2xl px-6 text-sm font-bold text-white transition-transform active:scale-[0.98] sm:flex-initial"
               >
-                ڤەکرنا یوتوبی
+                گەڕان
               </button>
             </div>
           </div>
